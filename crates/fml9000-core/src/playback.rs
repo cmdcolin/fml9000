@@ -1,5 +1,5 @@
 use crate::settings::RepeatMode;
-use rand::Rng;
+use rand::RngExt;
 
 pub enum NextTrackResult {
   PlayIndex(usize),

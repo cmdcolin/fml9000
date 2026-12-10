@@ -14,14 +14,14 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-diesel = { version = "2.1", features = ["sqlite", "chrono", "uuid"] }
-diesel_migrations = { version = "2.1", features = ["sqlite"] }
+diesel = { version = "2.4", features = ["sqlite", "chrono", "uuid"] }
+diesel_migrations = { version = "2.4", features = ["sqlite"] }
 directories = "6"
 chrono = "0.4"
 serde_derive = "1"
 serde = "1"
-toml = "0.9"
-rodio = "0.21"
+toml = "1"
+rodio = "0.23"
 serde_json = "1"
-ureq = { version = "3", features = ["json"] }
-rand = "0.9"
+ureq = { version = "3.6", features = ["json"] }
+rand = "0.10"

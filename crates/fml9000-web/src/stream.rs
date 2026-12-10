@@ -1,12 +1,12 @@
 use rodio::source::SeekError;
-use rodio::Source;
+use rodio::{nz, ChannelCount, SampleRate, Source};
 use std::io::Read;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 use std::time::Duration;
 
-const SAMPLE_RATE: u32 = 48_000;
-const CHANNELS: u16 = 2;
+const SAMPLE_RATE: SampleRate = nz!(48_000);
+const CHANNELS: ChannelCount = nz!(2);
 const CHUNK_BYTES: u64 = 16 * 1024;
 const BUFFERED_CHUNKS: usize = 256;
 const SILENCE_SAMPLES: usize = 960;
@@ -137,11 +137,11 @@ impl Source for Stream {
         None
     }
 
-    fn channels(&self) -> u16 {
+    fn channels(&self) -> ChannelCount {
         CHANNELS
     }
 
-    fn sample_rate(&self) -> u32 {
+    fn sample_rate(&self) -> SampleRate {
         SAMPLE_RATE
     }
 
@@ -155,7 +155,7 @@ impl Source for Stream {
                 self.ffmpeg = ffmpeg;
                 self.chunk = Vec::new().into_iter();
             })
-            .map_err(|e| SeekError::Other(Box::new(std::io::Error::other(e))))
+            .map_err(|e| SeekError::Other(std::sync::Arc::new(std::io::Error::other(e))))
     }
 }
 
@@ -176,7 +176,7 @@ mod tests {
 
     fn audible_seconds(stream: Stream) -> f32 {
         let audible = stream.filter(|s| s.abs() > 0.001).count();
-        audible as f32 / (SAMPLE_RATE * u32::from(CHANNELS)) as f32
+        audible as f32 / (SAMPLE_RATE.get() * u32::from(CHANNELS.get())) as f32
     }
 
     #[test]

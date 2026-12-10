@@ -1,11 +1,11 @@
-use rodio::{OutputStream, OutputStreamBuilder, Sink};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
 struct AudioState {
-  _stream: OutputStream,
-  sink: Sink,
+  _stream: MixerDeviceSink,
+  sink: Player,
   duration: Option<Duration>,
 }
 
@@ -29,9 +29,10 @@ impl AudioPlayer {
   }
 
   fn init_audio() -> Result<AudioState, String> {
-    let stream = OutputStreamBuilder::open_default_stream()
+    let mut stream = DeviceSinkBuilder::open_default_sink()
       .map_err(|e| format!("Failed to initialize audio output: {e}"))?;
-    let sink = Sink::connect_new(stream.mixer());
+    stream.log_on_drop(false);
+    let sink = Player::connect_new(stream.mixer());
     Ok(AudioState {
       _stream: stream,
       sink,
@@ -70,8 +71,6 @@ impl AudioPlayer {
   pub fn play_source<S>(&self, source: S, duration: Option<Duration>) -> bool
   where
     S: rodio::Source + Send + 'static,
-    S::Item: rodio::cpal::Sample + Send,
-    f32: rodio::cpal::FromSample<S::Item>,
   {
     if let Some(audio) = self.inner.borrow_mut().as_mut() {
       audio.sink.stop();
