@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { useStore } from "./state";
+import { notify, useStore } from "./state";
 import { get, itemKey, keepNow, post } from "./api";
 import { isShortcut } from "./Player";
-import { cx, thumbnailUrl, videoThumbnailUrl } from "./util";
-import type { ItemKey, PlaybackState, Pool, Walls } from "./types";
+import { coverUrl, cx, thumbnailUrl, videoThumbnailUrl } from "./util";
+import type { ItemKey, PlaybackState, Pool, UpNext, Walls } from "./types";
 import { Shelf } from "./Shelf";
 import { OnAir } from "./OnAir";
 import styles from "./Radio.module.css";
@@ -27,10 +27,17 @@ const POOL_CHOICES: { pool: Pool; label: string }[] = [
 ];
 
 function send(
-  action: "next" | "dig" | "walls" | "pool" | "play" | "sample" | "let_play",
+  action: "next" | "dig" | "walls" | "pool" | "play" | "sample" | "let_play" | "veto",
   body?: { walls: Walls } | { pool: Pool } | { on: boolean } | ItemKey,
 ) {
   return post(`radio/${action}`, body);
+}
+
+async function veto() {
+  const next = useStore.getState().playback?.radio.next;
+  if (next && (await send("veto"))) {
+    notify(`Passed on “${next.title}” for a while`);
+  }
 }
 
 function setSampling(on: boolean) {
@@ -57,6 +64,7 @@ export function Radio() {
       if (isShortcut(e)) {
         if (e.key === "d") void send("dig");
         else if (e.key === "l" && useStore.getState().playback?.sample) void send("let_play");
+        else if (e.key === "x") void veto();
       }
     }
     document.addEventListener("keydown", onKeyDown);
@@ -109,6 +117,7 @@ export function Radio() {
                 Dig <kbd>d</kbd>
               </button>
             </div>
+            {radio?.next && <Next next={radio.next} />}
           </>
         ) : (
           <div className={styles.actions}>
@@ -155,6 +164,34 @@ export function Radio() {
       </div>
       <OnAir onPlay={(entry) => void send("play", itemKey(entry))} />
     </div>
+  );
+}
+
+function Next({ next }: { next: UpNext }) {
+  const art = coverUrl(next);
+  return (
+    <div className={styles.next}>
+      {art && <Thumb key={art} src={art} />}
+      <div className={styles.nextText}>
+        <span className={styles.nextLabel}>Up next</span>
+        <span className={styles.nextTitle}>{next.title}</span>
+        <span className={styles.nextMeta}>
+          {next.artist} · <i>{next.why}</i>
+        </span>
+      </div>
+      <button onClick={() => void veto()} title="Pass on this one for a while">
+        Not this <kbd>x</kbd>
+      </button>
+    </div>
+  );
+}
+
+function Thumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false);
+  return failed ? (
+    <div className={styles.nextThumb}>{"♫"}</div>
+  ) : (
+    <img className={styles.nextThumb} src={src} onError={() => setFailed(true)} />
   );
 }
 

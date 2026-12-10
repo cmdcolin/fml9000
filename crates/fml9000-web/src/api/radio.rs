@@ -21,11 +21,7 @@ pub struct PoolRequest {
 }
 
 pub async fn pool(State(state): State<Arc<AppState>>, Json(req): Json<PoolRequest>) -> Reply {
-    act(state, move |s| {
-        s.radio_set_pool(req.pool);
-        Ok(())
-    })
-    .await
+    act(state, move |s| s.radio_set_pool(req.pool)).await
 }
 
 #[derive(serde_derive::Deserialize)]
@@ -42,11 +38,11 @@ pub async fn keep(State(state): State<Arc<AppState>>, Json(key): Json<ItemKey>) 
 }
 
 pub async fn dig(State(state): State<Arc<AppState>>) -> Reply {
-    act(state, |s| {
-        s.radio_toggle_dig();
-        Ok(())
-    })
-    .await
+    act(state, AppState::radio_toggle_dig).await
+}
+
+pub async fn veto(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, AppState::radio_veto).await
 }
 
 #[derive(serde_derive::Deserialize)]

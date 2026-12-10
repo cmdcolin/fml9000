@@ -13,13 +13,14 @@ use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-use crate::radio::{self, Dig, Keeps, Pool, Radio, Tuning, Walls, SAMPLE_SECS};
+use crate::radio::{self, Dig, Keeps, Pool, Radio, Tuning, UpNext, Walls, SAMPLE_SECS};
 use crate::source::{self, ItemKey};
 use crate::stream::Stream;
 use crate::taste::{Ending, Taste};
 use crate::wall::WallCache;
 
 const KEEPS_PLAYLIST: &str = "radio keeps";
+const CANDIDATES: usize = 6;
 
 #[derive(Clone, serde_derive::Serialize)]
 pub struct PlaybackState {
@@ -142,6 +143,22 @@ fn keeps_id() -> Option<i32> {
         .iter()
         .find(|p| p.name == KEEPS_PLAYLIST)
         .map(|p| p.id)
+}
+
+fn listen_to(item: &MediaItem, artist: String, duration_secs: Option<f64>) -> NewListen {
+    NewListen {
+        track_filename: item.track_filename().map(str::to_string),
+        youtube_video_id: item.video_db_id(),
+        channel_id: item.as_video().map(|v| v.channel_id),
+        title: item.title().to_string(),
+        artist,
+        started_at: chrono::Utc::now().naive_utc(),
+        heard_secs: 0.0,
+        duration_secs: duration_secs.filter(|secs| *secs > 0.0),
+        ending: String::new(),
+        kept: false,
+        on_radio: false,
+    }
 }
 
 fn load_keeps() -> Keeps {
@@ -285,19 +302,8 @@ impl AppState {
     }
 
     fn begin_listen(&self, item: &MediaItem, info: &TrackInfo, duration_secs: f64) {
-        *self.listening.lock().unwrap() = Some(NewListen {
-            track_filename: item.track_filename().map(str::to_string),
-            youtube_video_id: item.video_db_id(),
-            channel_id: item.as_video().map(|v| v.channel_id),
-            title: info.title.clone(),
-            artist: info.artist.clone(),
-            started_at: chrono::Utc::now().naive_utc(),
-            heard_secs: 0.0,
-            duration_secs: (duration_secs > 0.0).then_some(duration_secs),
-            ending: String::new(),
-            kept: false,
-            on_radio: false,
-        });
+        *self.listening.lock().unwrap() =
+            Some(listen_to(item, info.artist.clone(), Some(duration_secs)));
     }
 
     fn end_listen(&self, ending: Ending) {
@@ -310,6 +316,7 @@ impl AppState {
                 Ending::Skipped | Ending::Stopped | Ending::Sampled => {
                     self.get_audio_state().position_secs
                 }
+                Ending::Vetoed => from,
             };
             listen.heard_secs = (reached - from).max(0.0);
             listen.ending = ending.as_str().to_string();
@@ -404,6 +411,16 @@ impl AppState {
             state.radio.lock().unwrap().digging = None;
             if state.play_item(&item)? {
                 state.go_on_air(&item, None);
+                let stale = state
+                    .radio
+                    .lock()
+                    .unwrap()
+                    .next
+                    .as_ref()
+                    .is_none_or(|next| radio::same(&next.item, &item));
+                if stale {
+                    state.line_up()?;
+                }
             }
             Ok(())
         })
@@ -417,20 +434,17 @@ impl AppState {
         result
     }
 
-    fn tune(&self) -> Result<(), String> {
+    fn candidates(&self) -> Result<Vec<UpNext>, String> {
         let tracks = load_tracks()?;
         let videos = get_all_videos()?;
         let channel_names = get_channel_name_map();
         let now = chrono::Utc::now().naive_utc();
         let taste = Taste::learn(&load_listens().unwrap_or_default(), now);
         let keeps = load_keeps();
-        let Radio {
-            walls,
-            pool,
-            digging,
-            sampling,
-            ..
-        } = self.radio.lock().unwrap().clone();
+        let (walls, pool, digging) = {
+            let radio = self.radio.lock().unwrap();
+            (radio.walls, radio.pool, radio.digging.clone())
+        };
         let tuning = Tuning {
             walls,
             pool,
@@ -441,29 +455,91 @@ impl AppState {
             now,
         };
 
-        let played = std::iter::repeat_with(|| radio::pick(&tracks, &videos, &channel_names, &tuning))
-            .take(5)
+        let mut candidates: Vec<UpNext> = Vec::new();
+        for pick in std::iter::repeat_with(|| radio::pick(&tracks, &videos, &channel_names, &tuning))
+            .take(CANDIDATES)
             .flatten()
+        {
+            if !candidates.iter().any(|c| radio::same(&c.item, &pick.item)) {
+                candidates.push(UpNext::of(pick, &channel_names));
+            }
+        }
+        Ok(candidates)
+    }
+
+    fn tune(&self) -> Result<(), String> {
+        let (lined_up, pool, walls, sampling) = {
+            let mut radio = self.radio.lock().unwrap();
+            (radio.next.take(), radio.pool, radio.walls, radio.sampling)
+        };
+        let mut candidates = lined_up.into_iter().chain(self.candidates()?);
+
+        let played = candidates
+            .by_ref()
             .find_map(|pick| match self.play_item(&pick.item) {
                 Ok(started) => Some(started.then_some(pick)),
                 Err(e) => {
-                    eprintln!("Radio could not play {}: {e}", pick.item.title());
+                    eprintln!("Radio could not play {}: {e}", pick.title);
                     None
                 }
             })
-        .ok_or(match (pool, walls) {
-            (Pool::Keeps, _) => "Nothing kept yet. Keep a few things you like first.",
-            (_, Walls::Only) => "No walls found yet, still listening",
-            _ => "Nothing playable found. Is the music drive mounted?",
-        })?;
+            .ok_or(match (pool, walls) {
+                (Pool::Keeps, _) => "Nothing kept yet. Keep a few things you like first.",
+                (_, Walls::Only) => "No walls found yet, still listening",
+                _ => "Nothing playable found. Is the music drive mounted?",
+            })?;
 
         if let Some(pick) = played {
-            self.go_on_air(&pick.item, Some(pick.why));
+            self.go_on_air(&pick.item, Some(pick.why.clone()));
             if sampling {
                 self.start_sample();
             }
+            self.radio.lock().unwrap().next =
+                candidates.find(|c| !radio::same(&c.item, &pick.item));
         }
         Ok(())
+    }
+
+    fn line_up(&self) -> Result<(), String> {
+        let playing = self
+            .now_playing
+            .read()
+            .unwrap()
+            .as_ref()
+            .map(|now| now.item.clone());
+        let next = self
+            .candidates()?
+            .into_iter()
+            .find(|c| playing.as_ref().is_none_or(|p| !radio::same(&c.item, p)));
+        self.radio.lock().unwrap().next = next;
+        Ok(())
+    }
+
+    fn line_up_again(&self) -> Result<(), String> {
+        self.radio.lock().unwrap().next = None;
+        if self.radio_on() {
+            self.while_tuning(Self::line_up)
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn radio_veto(&self) -> Result<(), String> {
+        self.while_tuning(|state| {
+            let vetoed = state.radio.lock().unwrap().next.take();
+            if let Some(next) = vetoed {
+                let duration_secs = match &next.item {
+                    MediaItem::Track(track) => track.duration_seconds,
+                    MediaItem::Video(video) => video.duration_seconds,
+                };
+                record_listen(&NewListen {
+                    ending: Ending::Vetoed.as_str().to_string(),
+                    on_radio: true,
+                    ..listen_to(&next.item, next.artist, duration_secs.map(f64::from))
+                })?;
+            }
+            state.line_up()
+        })
     }
 
     fn start_sample(&self) {
@@ -521,10 +597,13 @@ impl AppState {
         radio.why = why;
     }
 
-    pub fn radio_set_pool(&self, pool: Pool) {
-        let mut radio = self.radio.lock().unwrap();
-        radio.pool = pool;
-        radio.digging = None;
+    pub fn radio_set_pool(&self, pool: Pool) -> Result<(), String> {
+        {
+            let mut radio = self.radio.lock().unwrap();
+            radio.pool = pool;
+            radio.digging = None;
+        }
+        self.line_up_again()
     }
 
     pub fn radio_set_walls(&self, walls: Walls) -> Result<(), String> {
@@ -532,6 +611,7 @@ impl AppState {
             let mut radio = self.radio.lock().unwrap();
             radio.walls = walls;
             radio.digging = None;
+            radio.next = None;
             radio.on
                 && match walls {
                     Walls::No => radio.is_wall == Some(true),
@@ -542,11 +622,11 @@ impl AppState {
         if unwanted {
             self.radio_next()
         } else {
-            Ok(())
+            self.line_up_again()
         }
     }
 
-    pub fn radio_toggle_dig(&self) {
+    pub fn radio_toggle_dig(&self) -> Result<(), String> {
         let found = self.now_playing.read().unwrap().as_ref().and_then(|now| {
             match &now.item {
                 MediaItem::Track(track) => track
@@ -559,11 +639,14 @@ impl AppState {
                 }),
             }
         });
-        let mut radio = self.radio.lock().unwrap();
-        radio.digging = match radio.digging {
-            Some(_) => None,
-            None => found,
-        };
+        {
+            let mut radio = self.radio.lock().unwrap();
+            radio.digging = match radio.digging {
+                Some(_) => None,
+                None => found,
+            };
+        }
+        self.line_up_again()
     }
 
     pub fn radio_keep(&self, key: &ItemKey) -> Result<(), String> {

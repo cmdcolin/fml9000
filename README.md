@@ -84,6 +84,9 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
   come up more often, ones you skip in the first 30 seconds less, and a track
   skipped early sits out for 60 days. Old listens count for less (90-day
   half-life). Each pick says why it was chosen
+- Up next: the radio shows its next pick before it plays. Not this (`x`) passes
+  on it: that track sits out for 60 days and its artist or channel leans away
+  half as much as for an early skip. Passes stay out of the on-air log
 - Pool dial for radio: new to me (never played), anything, old friends
   (played before, not in the last 90 days), or my keeps
 - "30s tastes" mode: the radio plays 30 seconds from a third of the way into
@@ -173,6 +176,7 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 | `k`     | Keep what is playing      |
 | `d`     | Dig on this artist (radio)|
 | `l`     | Let a taste play (radio)  |
+| `x`     | Pass on up next (radio)   |
 
 On a phone, tap a row or card to play it. Add the page to your home screen to
 use it like an app.

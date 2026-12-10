@@ -60,6 +60,35 @@ pub struct Radio {
     pub is_wall: Option<bool>,
     pub why: Option<String>,
     pub sampling: bool,
+    pub next: Option<UpNext>,
+}
+
+#[derive(Clone, serde_derive::Serialize)]
+pub struct UpNext {
+    #[serde(skip)]
+    pub item: MediaItem,
+    pub title: String,
+    pub artist: String,
+    pub why: String,
+    pub f: Option<String>,
+    pub video_id: Option<String>,
+}
+
+impl UpNext {
+    pub fn of(pick: Pick, channel_names: &HashMap<i32, String>) -> Self {
+        UpNext {
+            title: pick.item.title().to_string(),
+            artist: pick.item.artist_with_channel_names(channel_names),
+            why: pick.why,
+            f: pick.item.track_filename().map(str::to_string),
+            video_id: pick.item.youtube_video_id().map(str::to_string),
+            item: pick.item,
+        }
+    }
+}
+
+pub fn same(a: &MediaItem, b: &MediaItem) -> bool {
+    a.track_filename() == b.track_filename() && a.video_db_id() == b.video_db_id()
 }
 
 #[derive(Default)]

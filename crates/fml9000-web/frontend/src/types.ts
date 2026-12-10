@@ -63,6 +63,15 @@ export interface Radio {
   is_wall: boolean | null;
   why: string | null;
   sampling: boolean;
+  next: UpNext | null;
+}
+
+export interface UpNext {
+  title: string;
+  artist: string;
+  why: string;
+  f: string | null;
+  video_id: string | null;
 }
 
 export interface LogEntry {

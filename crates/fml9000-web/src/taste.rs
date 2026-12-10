@@ -14,6 +14,7 @@ pub enum Ending {
     Skipped,
     Stopped,
     Sampled,
+    Vetoed,
 }
 
 impl Ending {
@@ -23,6 +24,7 @@ impl Ending {
             Ending::Skipped => "skipped",
             Ending::Stopped => "stopped",
             Ending::Sampled => "sampled",
+            Ending::Vetoed => "vetoed",
         }
     }
 }
@@ -60,12 +62,18 @@ fn skipped_early(listen: &Listen) -> bool {
     listen.ending == Ending::Skipped.as_str() && listen.heard_secs < EARLY_SKIP_SECS
 }
 
+fn vetoed(listen: &Listen) -> bool {
+    listen.ending == Ending::Vetoed.as_str()
+}
+
 fn signal(listen: &Listen) -> f64 {
     let kept = if listen.kept { 2.0 } else { 0.0 };
     let heard = if heard_out(listen) {
         1.0
     } else if skipped_early(listen) {
         -1.0
+    } else if vetoed(listen) {
+        -0.5
     } else if listen.ending == Ending::Skipped.as_str() {
         -0.25
     } else {
@@ -93,7 +101,10 @@ impl Taste {
             };
             add(score, listen, decay);
 
-            if skipped_early(listen) && (now - listen.started_at).num_days() < BENCHED_DAYS {
+            if (skipped_early(listen) || vetoed(listen))
+                && !listen.kept
+                && (now - listen.started_at).num_days() < BENCHED_DAYS
+            {
                 if let Some(filename) = &listen.track_filename {
                     taste.benched_tracks.insert(filename.clone());
                 }
@@ -226,6 +237,22 @@ mod tests {
         let kept = Taste::learn(&[listen("y", 0, 12.0, Ending::Sampled, true)], day(0));
         assert_eq!(kept.artist("y").kept, 1);
         assert!(kept.artist("y").weight() > 1.0);
+    }
+
+    #[test]
+    fn a_veto_leans_away_less_than_an_early_skip_and_benches_the_track() {
+        let vetoed = Taste::learn(&[listen("v", 10, 0.0, Ending::Vetoed, false)], day(10));
+        let skipped = Taste::learn(&[listen("s", 10, 5.0, Ending::Skipped, false)], day(10));
+        assert!(vetoed.artist("v").weight() < 1.0);
+        assert!(vetoed.artist("v").weight() > skipped.artist("s").weight());
+        assert_eq!(vetoed.artist("v").skipped_early, 0);
+        assert!(vetoed.benched_track("/v.mp3"));
+    }
+
+    #[test]
+    fn a_kept_track_is_never_benched() {
+        let taste = Taste::learn(&[listen("k", 10, 0.0, Ending::Vetoed, true)], day(10));
+        assert!(!taste.benched_track("/k.mp3"));
     }
 
     #[test]

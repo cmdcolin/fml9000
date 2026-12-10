@@ -3,6 +3,7 @@ use axum::Json;
 use fml9000_core::{load_listens, load_video_by_id, Listen};
 
 use crate::log::{self, Week};
+use crate::taste::Ending;
 
 const RECENT: usize = 24;
 
@@ -48,7 +49,10 @@ fn entry(listen: &Listen) -> Entry {
 
 pub async fn get_log() -> Result<Json<LogJson>, (StatusCode, String)> {
     tokio::task::spawn_blocking(|| {
-        let listens = load_listens()?;
+        let listens: Vec<Listen> = load_listens()?
+            .into_iter()
+            .filter(|l| l.ending != Ending::Vetoed.as_str())
+            .collect();
         let now = chrono::Utc::now().naive_utc();
         let offset = *chrono::Local::now().offset();
         Ok(LogJson {
