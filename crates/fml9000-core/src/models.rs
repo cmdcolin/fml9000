@@ -1,4 +1,6 @@
-use crate::schema::{listens, playback_queue, playlist_tracks, playlists, tracks, youtube_channels, youtube_videos};
+use crate::schema::{
+  listens, playback_queue, playlist_tracks, playlists, tracks, youtube_channels, youtube_videos,
+};
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
 

@@ -1,0 +1,17 @@
+{
+  "name": "fml9000",
+  "short_name": "fml9000",
+  "description": "Your music library and radio",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1e1e2e",
+  "theme_color": "#252536",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

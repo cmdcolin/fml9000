@@ -1,0 +1,13 @@
+[Unit]
+Description=fml9000 music server
+Wants=network-online.target
+After=network-online.target sound.target
+
+[Service]
+ExecStart=%h/.local/share/fml9000-web/fml9000-web --port 8080
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -30,7 +30,8 @@ fn get_database_url() -> Result<&'static str, String> {
   if let Some(url) = DATABASE_URL.get() {
     return Ok(url.as_str());
   }
-  let config_dir = config_dir().ok_or_else(|| "Could not determine config directory".to_string())?;
+  let config_dir =
+    config_dir().ok_or_else(|| "Could not determine config directory".to_string())?;
   std::fs::create_dir_all(&config_dir)
     .map_err(|e| format!("Failed to create config directory: {e}"))?;
   let path = config_dir.join("library.db");

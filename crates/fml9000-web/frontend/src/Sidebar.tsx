@@ -34,6 +34,7 @@ export function Sidebar() {
   const refreshCount = useStore((s) => s.youtubeRefreshCount);
   const [data, setData] = useState<SidebarData | null>(null);
   const [multiSelect, setMultiSelect] = useState(sources.length > 1);
+  const [open, setOpen] = useState(false);
 
   async function refetch() {
     const next = await get<SidebarData>("sidebar");
@@ -64,101 +65,115 @@ export function Sidebar() {
   const sectionProps = {
     multiSelect,
     selected: sources,
-    onSelect: (item: NavItem) => select([item.id]),
+    onSelect: (item: NavItem) => {
+      setOpen(false);
+      select([item.id]);
+    },
     onToggle: (item: NavItem, checked: boolean) =>
       select(checked ? [...sources, item.id] : sources.filter((id) => id !== item.id)),
   };
 
   return (
     <nav className={styles.sidebar}>
-      <div className={styles.toolbar}>
-        <button
-          className={cx(styles.toolbarBtn, multiSelect && styles.toolbarBtnActive)}
-          onClick={() => setMultiSelect(!multiSelect)}
-          title="Toggle multi-select"
-        >
-          {"☑"}
-        </button>
+      <button className={styles.sourcesToggle} onClick={() => setOpen(!open)}>
+        {data
+          ? [...data.auto_playlists, ...data.user_playlists, ...data.youtube_channels]
+              .filter((item) => sources.includes(item.id))
+              .map((item) => item.label)
+              .join(", ") || "Choose what to list"
+          : "Loading..."}
+        <span>{open ? "▴" : "▾"}</span>
+      </button>
+      <div className={cx(styles.sections, open && styles.open)}>
+        <div className={styles.toolbar}>
+          <button
+            className={cx(styles.toolbarBtn, multiSelect && styles.toolbarBtnActive)}
+            onClick={() => setMultiSelect(!multiSelect)}
+            title="Toggle multi-select"
+          >
+            {"☑"}
+          </button>
+        </div>
+        {data ? (
+          <>
+            <Section title="Auto Playlists" items={data.auto_playlists} {...sectionProps} />
+            <Section
+              title="Playlists"
+              items={data.user_playlists}
+              {...sectionProps}
+              onAdd={async () => {
+                const name = await showInputDialog({
+                  title: "New Playlist",
+                  placeholder: "Playlist name",
+                });
+                if (name) {
+                  await post("playlists", { name });
+                  await refetch();
+                }
+              }}
+              onContext={(e, item) =>
+                showContextMenu(e, [
+                  {
+                    label: "Rename",
+                    action: async () => {
+                      const name = await showInputDialog({
+                        title: "Rename Playlist",
+                        placeholder: "New name",
+                        defaultValue: item.label,
+                      });
+                      if (name && item.db_id != null) {
+                        await put(`playlists/${item.db_id}`, { name });
+                        await refetch();
+                      }
+                    },
+                  },
+                  {
+                    label: "Delete",
+                    danger: true,
+                    action: async () => {
+                      if (confirm(`Delete "${item.label}"?`) && item.db_id != null) {
+                        await del(`playlists/${item.db_id}`);
+                        await refetch();
+                      }
+                    },
+                  },
+                ])
+              }
+            />
+            <Section
+              title="YouTube"
+              items={data.youtube_channels}
+              {...sectionProps}
+              onAdd={async () => {
+                const url = await showInputDialog({
+                  title: "Add YouTube Channel",
+                  placeholder: "URL or @handle",
+                });
+                if (url) {
+                  await post("youtube/channels", { url });
+                  await refetch();
+                }
+              }}
+              onContext={(e, item) =>
+                showContextMenu(e, [
+                  {
+                    label: "Delete",
+                    danger: true,
+                    action: async () => {
+                      if (confirm(`Delete "${item.label}"?`) && item.db_id != null) {
+                        await del(`youtube/channels/${item.db_id}`);
+                        await refetch();
+                      }
+                    },
+                  },
+                ])
+              }
+            />
+          </>
+        ) : (
+          <div className={styles.loading}>Loading...</div>
+        )}
       </div>
-      {data ? (
-        <>
-          <Section title="Auto Playlists" items={data.auto_playlists} {...sectionProps} />
-          <Section
-            title="Playlists"
-            items={data.user_playlists}
-            {...sectionProps}
-            onAdd={async () => {
-              const name = await showInputDialog({
-                title: "New Playlist",
-                placeholder: "Playlist name",
-              });
-              if (name) {
-                await post("playlists", { name });
-                await refetch();
-              }
-            }}
-            onContext={(e, item) =>
-              showContextMenu(e, [
-                {
-                  label: "Rename",
-                  action: async () => {
-                    const name = await showInputDialog({
-                      title: "Rename Playlist",
-                      placeholder: "New name",
-                      defaultValue: item.label,
-                    });
-                    if (name && item.db_id != null) {
-                      await put(`playlists/${item.db_id}`, { name });
-                      await refetch();
-                    }
-                  },
-                },
-                {
-                  label: "Delete",
-                  danger: true,
-                  action: async () => {
-                    if (confirm(`Delete "${item.label}"?`) && item.db_id != null) {
-                      await del(`playlists/${item.db_id}`);
-                      await refetch();
-                    }
-                  },
-                },
-              ])
-            }
-          />
-          <Section
-            title="YouTube"
-            items={data.youtube_channels}
-            {...sectionProps}
-            onAdd={async () => {
-              const url = await showInputDialog({
-                title: "Add YouTube Channel",
-                placeholder: "URL or @handle",
-              });
-              if (url) {
-                await post("youtube/channels", { url });
-                await refetch();
-              }
-            }}
-            onContext={(e, item) =>
-              showContextMenu(e, [
-                {
-                  label: "Delete",
-                  danger: true,
-                  action: async () => {
-                    if (confirm(`Delete "${item.label}"?`) && item.db_id != null) {
-                      await del(`youtube/channels/${item.db_id}`);
-                      await refetch();
-                    }
-                  },
-                },
-              ])
-            }
-          />
-        </>
-      ) : (
-        <div className={styles.loading}>Loading...</div>
-      )}
     </nav>
   );
 }

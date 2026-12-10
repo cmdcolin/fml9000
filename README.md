@@ -76,10 +76,19 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 `content-visibility` lets the browser skip layout for rows off screen.
 
 **Features**:
-- Radio mode (the default view): plays something you haven't heard, with Skip
-  (`n`), Keep (`k`, saves to the "radio keeps" playlist) and Dig (`d`, more from
-  this artist or channel). With the walls dial on "Anything", about one pick in
-  four is from your YouTube channels
+- Radio mode (the default view), with Skip (`n`), Keep (`k`, saves to the
+  "radio keeps" playlist) and Dig (`d`, more from this artist or channel). With
+  the walls dial on "Anything", about one pick in four is from your YouTube
+  channels
+- The radio learns from what you do: artists and channels you keep or hear out
+  come up more often, ones you skip in the first 30 seconds less, and a track
+  skipped early sits out for 60 days. Old listens count for less (90-day
+  half-life). Each pick says why it was chosen
+- Pool dial for radio: new to me (never played), anything, or old friends
+  (played before, not in the last 90 days)
+- Every play is logged in the `listens` table. The radio view shows this week's
+  listening time, day streak, first listens and most played artists, and what
+  was on air earlier; click an entry to hear it again
 - YouTube audio streams through `yt-dlp` and `ffmpeg`
 - A "new tapes" shelf under the radio: unplayed videos your channels published
   in the last 60 days. Playing one takes it off, and "Done with these" clears the
@@ -98,7 +107,8 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 - Auto-advance to next track, play count tracking (50% threshold)
 - Album art extracted on startup (embedded tags, folder images, any jpg/png fallback)
 - YouTube video thumbnails from ytimg
-- Keyboard shortcuts (Space, n, p, s)
+- Keyboard shortcuts (Space, n, p, s, k, d)
+- Works on phones: compact layout, tap to play, installable to the home screen
 - URL query params for view state (`?view=browse&source=channel-name`)
 - Settings persistence (volume, shuffle, repeat saved to config.toml)
 - Hover tooltips on browse cards with title, artist, genre, play count
@@ -145,12 +155,79 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 
 ## Web UI Keyboard Shortcuts
 
-| Key     | Action         |
-| ------- | -------------- |
-| `Space` | Play / Pause   |
-| `n`     | Next track     |
-| `p`     | Previous track |
-| `s`     | Stop           |
+| Key     | Action                    |
+| ------- | ------------------------- |
+| `Space` | Play / Pause              |
+| `n`     | Next track / radio skip   |
+| `p`     | Previous track            |
+| `s`     | Stop                      |
+| `k`     | Keep (radio)              |
+| `d`     | Dig on this artist (radio)|
+
+On a phone, tap a row or card to play it. Add the page to your home screen to
+use it like an app.
+
+## Run it on a Raspberry Pi
+
+`fml9000-web` plays through the machine it runs on, so a Pi with speakers makes
+a music server you control from your phone. A Pi 4 or 5 on 64-bit Raspberry Pi
+OS works; plug in a USB DAC or use HDMI or the headphone jack.
+
+Tagged releases include `fml9000-linux-arm64.tar.gz` with both binaries, the
+web UI and the service file; unpack it into `~/.local/share/fml9000-web` and
+skip to pointing it at your music. You still need `ffmpeg` and `yt-dlp`.
+
+To build it yourself, install what playback needs, then build on the Pi (the
+first build takes a while):
+
+```bash
+sudo apt install build-essential pkg-config libasound2-dev ffmpeg pipx
+pipx install yt-dlp
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+cargo build --release -p fml9000-web -p fml9000-scan
+```
+
+Build the web UI on your desktop (`pnpm build` in
+`crates/fml9000-web/frontend`) and copy `crates/fml9000-web/static` to the Pi,
+or install Node and pnpm there and build it on the Pi. The server serves the
+UI from a `static` folder next to its binary, or from `FML9000_WEB_DIR`.
+
+```bash
+mkdir -p ~/.local/share/fml9000-web
+cp target/release/fml9000-web ~/.local/share/fml9000-web/
+cp -r crates/fml9000-web/static ~/.local/share/fml9000-web/
+```
+
+Point it at your music:
+
+- To start fresh, run `fml9000-scan /path/to/music`
+- To bring over your desktop library, play history, playlists and wall cache,
+  copy `~/.config/fml9000` to the Pi and mount the music drive at the same path
+  it has on the desktop, since the library stores full file paths. Copying
+  `walls.tsv` also spares the Pi from listening for walls in every track, which
+  takes hours on a Pi
+
+Run it as a service that starts at boot:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp crates/fml9000-web/fml9000-web.service ~/.config/systemd/user/
+systemctl --user enable --now fml9000-web
+sudo loginctl enable-linger "$USER"
+journalctl --user -u fml9000-web -f
+```
+
+On startup it prints its address on your network, such as
+`http://raspberrypi.local:8080`. Anyone on your network can control it, and it
+refuses requests from other websites, so don't expose the port to the internet.
+
+Options:
+
+- `--port 8080` and `--bind 0.0.0.0` choose where it listens; use
+  `--bind 127.0.0.1` to keep it to the machine itself
+- `FML9000_CONFIG_DIR` moves the library, settings and caches out of
+  `~/.config/fml9000`
+- `FML9000_WEB_DIR` serves the web UI from another folder
 
 ## CLI / Shell Usage
 

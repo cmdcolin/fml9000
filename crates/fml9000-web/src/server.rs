@@ -4,6 +4,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tower_http::services::ServeDir;
 
@@ -26,6 +27,16 @@ async fn same_site_only(request: Request, next: Next) -> Response {
     } else {
         next.run(request).await
     }
+}
+
+pub fn web_dir() -> PathBuf {
+    std::env::var_os("FML9000_WEB_DIR")
+        .map(PathBuf::from)
+        .or_else(|| {
+            let beside_binary = std::env::current_exe().ok()?.parent()?.join("static");
+            beside_binary.is_dir().then_some(beside_binary)
+        })
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("static"))
 }
 
 pub fn create_router(state: Arc<AppState>) -> Router {
@@ -70,12 +81,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/youtube/channels/{id}", delete(youtube::delete_channel))
         .route("/youtube/channels/{id}/videos", get(youtube::get_channel_videos));
 
-    let static_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("static");
-
     Router::new()
         .nest("/api", api)
         .route("/ws", get(ws::ws_handler))
-        .fallback_service(ServeDir::new(static_dir))
+        .fallback_service(ServeDir::new(web_dir()))
         .layer(middleware::from_fn(same_site_only))
         .with_state(state)
 }

@@ -91,3 +91,45 @@
   width: 80px;
   accent-color: var(--accent);
 }
+
+@media (max-width: 800px) {
+  .header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: max(8px, env(safe-area-inset-top)) 12px 8px;
+  }
+
+  .transport button {
+    width: 38px;
+    height: 38px;
+    font-size: 16px;
+  }
+
+  .nowPlaying {
+    order: 1;
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .nowPlaying .npDim:last-child {
+    display: none;
+  }
+
+  .seekBar {
+    order: 2;
+    flex: 1 1 100%;
+  }
+
+  .seekBar input[type="range"],
+  .volume {
+    height: 24px;
+  }
+
+  .controlsRight {
+    margin-left: auto;
+  }
+
+  .volume {
+    width: 70px;
+  }
+}

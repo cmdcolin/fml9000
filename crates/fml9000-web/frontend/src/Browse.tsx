@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { AlbumItem, Source, TrackItem } from "./types";
 import { useStore } from "./state";
 import { get, loadItems, playFrom } from "./api";
-import { fmtDur, thumbnailUrl, videoThumbnailUrl } from "./util";
+import { fmtDur, thumbnailUrl, touchScreen, videoThumbnailUrl } from "./util";
 import styles from "./Browse.module.css";
 
 const PAGE_SIZE = 200;
@@ -87,6 +87,7 @@ export function Browse() {
             <div
               key={t.f ?? i}
               className={styles.detailRow}
+              onClick={() => touchScreen && void playFrom([detail.source], t, i)}
               onDoubleClick={() => void playFrom([detail.source], t, i)}
             >
               <span className={styles.detailNum}>{t.tr ?? i + 1}</span>
@@ -172,7 +173,12 @@ function BrowseCard({
 }) {
   const [failed, setFailed] = useState(false);
   return (
-    <div className={styles.card} onClick={onClick} onDoubleClick={onDoubleClick} title={tooltip}>
+    <div
+      className={styles.card}
+      onClick={onClick ?? (touchScreen ? onDoubleClick : undefined)}
+      onDoubleClick={onDoubleClick}
+      title={tooltip}
+    >
       <div className={styles.imgWrap}>
         {imgSrc && !failed ? (
           <img

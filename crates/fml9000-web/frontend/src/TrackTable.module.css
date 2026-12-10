@@ -5,6 +5,11 @@
   overflow: hidden;
 }
 
+.header,
+.row {
+  grid-template-columns: 3fr 2fr 2fr 60px 1fr 70px 60px 90px;
+}
+
 .header {
   display: grid;
   padding: 0 16px;
@@ -104,4 +109,21 @@
   color: var(--text-dim);
   font-size: 12px;
   white-space: nowrap;
+}
+
+@media (max-width: 800px) {
+  .header,
+  .row {
+    grid-template-columns: 3fr 2fr;
+    padding: 0 8px;
+  }
+
+  .th:nth-child(n + 3),
+  .cell:nth-child(n + 3) {
+    display: none;
+  }
+
+  .cell {
+    font-size: 14px;
+  }
 }

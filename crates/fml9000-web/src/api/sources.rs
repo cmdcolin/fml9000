@@ -1,7 +1,8 @@
 use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::Json;
-use fml9000_core::MediaItem;
+use fml9000_core::{get_channel_name_map, MediaItem};
+use std::collections::HashMap;
 
 use crate::source::Source;
 
@@ -23,7 +24,7 @@ pub struct MediaItemJson {
     pub ad: Option<String>,
 }
 
-fn media_item_to_json(item: &MediaItem) -> MediaItemJson {
+fn media_item_to_json(item: &MediaItem, channels: &HashMap<i32, String>) -> MediaItemJson {
     let (aa, tr, g) = match item {
         MediaItem::Track(t) => (t.album_artist.clone(), t.track.clone(), t.genre.clone()),
         MediaItem::Video(_) => (None, None, None),
@@ -37,7 +38,7 @@ fn media_item_to_json(item: &MediaItem) -> MediaItemJson {
         video_id: item.youtube_video_id().map(str::to_string),
         video_db_id: item.video_db_id(),
         t: Some(item.title().to_string()),
-        ar: Some(item.artist().to_string()),
+        ar: Some(item.artist_with_channel_names(channels)),
         al: Some(item.album().to_string()),
         aa,
         tr,
@@ -52,11 +53,12 @@ fn media_item_to_json(item: &MediaItem) -> MediaItemJson {
 pub type Items = Result<Json<Vec<MediaItemJson>>, (StatusCode, String)>;
 
 pub async fn list(source: Source) -> Items {
-    let items = tokio::task::spawn_blocking(move || source.load())
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(items.iter().map(media_item_to_json).collect()))
+    let (items, channels) =
+        tokio::task::spawn_blocking(move || source.load().map(|items| (items, get_channel_name_map())))
+            .await
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(items.iter().map(|item| media_item_to_json(item, &channels)).collect()))
 }
 
 pub async fn get_source_items(Path(id): Path<String>) -> Items {

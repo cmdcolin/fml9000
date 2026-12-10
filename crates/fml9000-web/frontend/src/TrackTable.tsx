@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrackItem, PlaylistInfo } from "./types";
 import { useStore } from "./state";
 import { post, get, itemKey, playFrom } from "./api";
-import { cx, showContextMenu } from "./util";
-import { COLUMNS, GRID_COLS, renderRows } from "./trackGrid";
+import { cx, showContextMenu, touchScreen } from "./util";
+import { COLUMNS, renderRows } from "./trackGrid";
 import styles from "./TrackTable.module.css";
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base" });
@@ -105,6 +105,14 @@ export function TrackTable() {
     };
   }, [playingFile, playingVideo, tracks, order]);
 
+  function playRow(target: EventTarget) {
+    const index = rowIndex(target);
+    const track = index === null ? undefined : tracks[index];
+    if (index !== null && track) {
+      void playFrom(trackSources, track, order.indexOf(index), order);
+    }
+  }
+
   return (
     <>
       <div className={styles.searchBar}>
@@ -118,7 +126,7 @@ export function TrackTable() {
         <span className={styles.trackCount}>{order.length} items</span>
       </div>
       <div className={styles.container}>
-        <div className={styles.header} style={{ gridTemplateColumns: GRID_COLS }}>
+        <div className={styles.header}>
           {COLUMNS.map((col) => (
             <div
               key={col.key}
@@ -137,11 +145,10 @@ export function TrackTable() {
         <div
           ref={body}
           className={styles.scroll}
-          onDoubleClick={(e) => {
-            const index = rowIndex(e.target);
-            const track = index === null ? undefined : tracks[index];
-            if (index !== null && track) {
-              void playFrom(trackSources, track, order.indexOf(index), order);
+          onDoubleClick={(e) => playRow(e.target)}
+          onClick={(e) => {
+            if (touchScreen) {
+              playRow(e.target);
             }
           }}
           onContextMenu={(e) => {

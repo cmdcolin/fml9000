@@ -83,7 +83,9 @@ impl CoreSettings {
 pub fn config_dir() -> Option<PathBuf> {
   std::env::var_os("FML9000_CONFIG_DIR")
     .map(PathBuf::from)
-    .or_else(|| ProjectDirs::from("com", "github", "fml9000").map(|dirs| dirs.config_dir().to_path_buf()))
+    .or_else(|| {
+      ProjectDirs::from("com", "github", "fml9000").map(|dirs| dirs.config_dir().to_path_buf())
+    })
 }
 
 pub fn read_settings<T: Default + for<'de> Deserialize<'de>>() -> T {

@@ -56,3 +56,15 @@
   color: inherit;
   cursor: pointer;
 }
+
+@media (max-width: 800px) {
+  .body {
+    flex-direction: column;
+  }
+
+  .viewTab {
+    flex: 1;
+    padding: 12px 8px;
+    font-size: 14px;
+  }
+}

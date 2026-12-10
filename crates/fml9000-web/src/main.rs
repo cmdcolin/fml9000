@@ -126,12 +126,47 @@ fn refresh_youtube_channels(state: &AppState) {
     println!("YouTube refresh complete.");
 }
 
+struct Options {
+    bind: String,
+    port: u16,
+}
+
+fn options() -> Options {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+    };
+    Options {
+        bind: flag("--bind").unwrap_or_else(|| "0.0.0.0".to_string()),
+        port: flag("--port")
+            .or_else(|| args.first().filter(|a| !a.starts_with("--")).cloned())
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(8080),
+    }
+}
+
+fn announce(options: &Options) {
+    println!("fml9000-web listening on http://localhost:{}", options.port);
+    let hostname = std::fs::read_to_string("/etc/hostname").ok();
+    if let Some(name) = hostname.filter(|_| options.bind == "0.0.0.0") {
+        println!("  on your network: http://{}.local:{}", name.trim(), options.port);
+    }
+    let index = server::web_dir().join("index.html");
+    if !index.exists() {
+        eprintln!(
+            "  No web UI at {}. Build it with `pnpm build` in crates/fml9000-web/frontend, \
+             or point FML9000_WEB_DIR at a built copy.",
+            index.display()
+        );
+    }
+}
+
 #[tokio::main]
 async fn main() {
-    let port: u16 = std::env::args()
-        .nth(1)
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(8080);
+    let options = options();
 
     println!("Initializing database...");
     if let Err(e) = fml9000_core::init_db() {
@@ -199,12 +234,10 @@ async fn main() {
 
     let app = server::create_router(state);
 
-    let addr = format!("0.0.0.0:{port}");
-    println!("fml9000-web listening on http://localhost:{port}");
-
-    let listener = tokio::net::TcpListener::bind(&addr)
+    let listener = tokio::net::TcpListener::bind((options.bind.as_str(), options.port))
         .await
         .expect("Failed to bind");
+    announce(&options);
 
     axum::serve(listener, app).await.expect("Server error");
 }

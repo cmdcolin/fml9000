@@ -5,6 +5,8 @@ export function fmtDur(secs: number | null | undefined) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+export const touchScreen = matchMedia("(pointer: coarse)").matches;
+
 export function fmtHours(secs: number) {
   const minutes = Math.round(secs / 60);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
