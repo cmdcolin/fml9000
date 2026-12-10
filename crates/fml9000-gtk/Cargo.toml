@@ -18,7 +18,7 @@ serde = { workspace = true }
 toml = { workspace = true }
 rodio = { workspace = true }
 ureq = { workspace = true }
-gtk = { version = "0.11", package = "gtk4", features = ["v4_20"] }
+gtk = { version = "0.11", package = "gtk4", features = ["v4_14"] }
 adw = { version = "0.9", package = "libadwaita" }
 lofty = "0.26"
 notify = "9"
