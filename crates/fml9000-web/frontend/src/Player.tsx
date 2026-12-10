@@ -17,8 +17,18 @@ function togglePlay() {
   }
 }
 
+export function isShortcut(e: KeyboardEvent) {
+  return !(
+    e.ctrlKey ||
+    e.metaKey ||
+    e.altKey ||
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement
+  );
+}
+
 function onKeyDown(e: KeyboardEvent) {
-  if (!(e.target instanceof HTMLInputElement)) {
+  if (isShortcut(e)) {
     if (e.key === " ") {
       e.preventDefault();
       togglePlay();
@@ -31,6 +41,7 @@ function onKeyDown(e: KeyboardEvent) {
 export function Player() {
   const state = useStore((s) => s.playback);
   const [seekDraft, setSeekDraft] = useState<number | null>(null);
+  const [volumeDraft, setVolumeDraft] = useState<number | null>(null);
 
   useEffect(() => {
     document.addEventListener("keydown", onKeyDown);
@@ -49,6 +60,13 @@ export function Player() {
       void post("playback/seek", { position_secs: (seekDraft / 1000) * duration });
     }
     setSeekDraft(null);
+  }
+
+  function commitVolume() {
+    if (volumeDraft !== null) {
+      void post("playback/volume", { volume: volumeDraft / 100 });
+    }
+    setVolumeDraft(null);
   }
 
   return (
@@ -105,10 +123,10 @@ export function Player() {
           className={styles.volume}
           min="0"
           max="100"
-          value={Math.round((state?.volume ?? 1) * 100)}
-          onChange={(e) =>
-            void post("playback/volume", { volume: Number(e.currentTarget.value) / 100 })
-          }
+          value={volumeDraft ?? Math.round((state?.volume ?? 1) * 100)}
+          onChange={(e) => setVolumeDraft(Number(e.currentTarget.value))}
+          onPointerUp={commitVolume}
+          onKeyUp={commitVolume}
           title="Volume"
         />
       </div>

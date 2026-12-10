@@ -1,12 +1,14 @@
 import { create } from "zustand";
-import type { PlaybackState, TrackItem, View } from "./types";
+import type { PlaybackState, Source, TrackItem, View } from "./types";
 
 interface Store {
   playback: PlaybackState | null;
   tracks: TrackItem[];
+  trackSources: Source[];
   view: View;
   sources: string[];
   youtubeRefreshCount: number;
+  error: string | null;
 }
 
 const params = new URLSearchParams(location.search);
@@ -15,9 +17,11 @@ const view = params.get("view");
 export const useStore = create<Store>(() => ({
   playback: null,
   tracks: [],
+  trackSources: [],
   view: view === "table" || view === "browse" ? view : "radio",
   sources: (params.get("source") ?? "all-tracks").split(",").filter(Boolean),
   youtubeRefreshCount: 0,
+  error: null,
 }));
 
 export function connectWebSocket() {

@@ -1,14 +1,13 @@
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::Json;
 use fml9000_core::{
-    add_to_playlist, create_playlist, delete_playlist, get_playlist_items, get_user_playlists,
-    load_track_by_filename, load_video_by_id, remove_from_playlist, rename_playlist, MediaItem,
+    add_to_playlist, create_playlist, delete_playlist, get_user_playlists, remove_from_playlist,
+    rename_playlist, MediaItem,
 };
-use std::sync::Arc;
 
-use crate::api::queue::media_item_to_json;
-use crate::state::AppState;
+use super::sources::{self, Items};
+use crate::source::{ItemKey, Source};
 
 #[derive(serde_derive::Serialize)]
 pub struct PlaylistJson {
@@ -18,7 +17,6 @@ pub struct PlaylistJson {
 }
 
 pub async fn list(
-    State(_state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<PlaylistJson>>, (StatusCode, String)> {
     let playlists = tokio::task::spawn_blocking(|| get_user_playlists())
         .await
@@ -43,7 +41,6 @@ pub struct CreateRequest {
 }
 
 pub async fn create(
-    State(_state): State<Arc<AppState>>,
     Json(req): Json<CreateRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let name = req.name;
@@ -56,7 +53,6 @@ pub async fn create(
 }
 
 pub async fn delete(
-    State(_state): State<Arc<AppState>>,
     Path(id): Path<i32>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     tokio::task::spawn_blocking(move || delete_playlist(id))
@@ -73,7 +69,6 @@ pub struct RenameRequest {
 }
 
 pub async fn rename(
-    State(_state): State<Arc<AppState>>,
     Path(id): Path<i32>,
     Json(req): Json<RenameRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
@@ -86,74 +81,33 @@ pub async fn rename(
     Ok(Json(serde_json::json!({"ok": true})))
 }
 
-pub async fn get_items(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i32>,
-) -> Result<Json<Vec<crate::api::tracks::MediaItemJson>>, (StatusCode, String)> {
-    let items = tokio::task::spawn_blocking(move || get_playlist_items(id))
+pub async fn get_items(Path(id): Path<i32>) -> Items {
+    sources::list(Source::Playlist { id }).await
+}
+
+async fn change(
+    id: i32,
+    key: ItemKey,
+    action: fn(i32, &MediaItem) -> Result<(), String>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    tokio::task::spawn_blocking(move || key.load().map_or(Ok(()), |item| action(id, &item)))
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
 
-    *state.playlist_items.write().unwrap() = items.clone();
-
-    Ok(Json(items.iter().map(media_item_to_json).collect()))
-}
-
-#[derive(serde_derive::Deserialize)]
-pub struct AddItemRequest {
-    pub track_filename: Option<String>,
-    pub youtube_video_id: Option<i32>,
+    Ok(Json(serde_json::json!({"ok": true})))
 }
 
 pub async fn add_item(
-    State(_state): State<Arc<AppState>>,
     Path(id): Path<i32>,
-    Json(req): Json<AddItemRequest>,
+    Json(key): Json<ItemKey>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    tokio::task::spawn_blocking(move || {
-        if let Some(filename) = req.track_filename {
-            if let Some(track) = load_track_by_filename(&filename) {
-                add_to_playlist(id, &MediaItem::Track(track))
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-            }
-        } else if let Some(vid_id) = req.youtube_video_id {
-            if let Some(video) = load_video_by_id(vid_id) {
-                add_to_playlist(id, &MediaItem::Video(video))
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-            }
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e: (StatusCode, String)| e)?;
-
-    Ok(Json(serde_json::json!({"ok": true})))
+    change(id, key, add_to_playlist).await
 }
 
 pub async fn remove_item(
-    State(_state): State<Arc<AppState>>,
     Path(id): Path<i32>,
-    Json(req): Json<AddItemRequest>,
+    Json(key): Json<ItemKey>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    tokio::task::spawn_blocking(move || {
-        if let Some(filename) = req.track_filename {
-            if let Some(track) = load_track_by_filename(&filename) {
-                remove_from_playlist(id, &MediaItem::Track(track))
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-            }
-        } else if let Some(vid_id) = req.youtube_video_id {
-            if let Some(video) = load_video_by_id(vid_id) {
-                remove_from_playlist(id, &MediaItem::Video(video))
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-            }
-        }
-        Ok(())
-    })
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-    .map_err(|e: (StatusCode, String)| e)?;
-
-    Ok(Json(serde_json::json!({"ok": true})))
+    change(id, key, remove_from_playlist).await
 }

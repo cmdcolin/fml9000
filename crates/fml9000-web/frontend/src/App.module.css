@@ -37,3 +37,22 @@
   border-bottom-color: var(--accent);
   font-weight: 600;
 }
+
+.error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 16px;
+  background: rgba(243, 139, 168, 0.12);
+  border-bottom: 1px solid var(--danger);
+  color: var(--danger);
+  flex-shrink: 0;
+}
+
+.error button {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+}

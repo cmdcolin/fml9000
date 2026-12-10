@@ -13,8 +13,10 @@ pub async fn get_thumbnail(
     let key = query.key;
 
     let cached_path = tokio::task::spawn_blocking(move || {
-        fml9000_core::thumbnail_cache::get_cached_path(&key)
-            .or_else(|| fml9000_core::thumbnail_cache::extract_and_cache_album_art(&key))
+        fml9000_core::load_track_by_filename(&key).and_then(|_| {
+            fml9000_core::thumbnail_cache::get_cached_path(&key)
+                .or_else(|| fml9000_core::thumbnail_cache::extract_and_cache_album_art(&key))
+        })
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?

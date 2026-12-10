@@ -121,7 +121,3 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-
-.error {
-  color: var(--danger);
-}

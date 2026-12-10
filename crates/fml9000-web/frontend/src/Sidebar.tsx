@@ -1,32 +1,31 @@
 import { useEffect, useState } from "react";
-import type { NavItem, SidebarData, TrackItem } from "./types";
+import type { NavItem, SidebarData, Source } from "./types";
 import { useStore } from "./state";
-import { get, post, del, put } from "./api";
+import { get, post, del, put, loadItems } from "./api";
 import { cx, showContextMenu, updateUrlParams } from "./util";
 import { showInputDialog } from "./InputDialog";
 import styles from "./Sidebar.module.css";
 
-function urlForItem(item: NavItem) {
+function navSource(item: NavItem): Source[] {
   return item.kind === "auto"
-    ? `/api/sources/${item.id}`
-    : item.kind === "playlist" && item.db_id != null
-      ? `/api/playlists/${item.db_id}/items`
-      : item.kind === "channel" && item.db_id != null
-        ? `/api/youtube/channels/${item.db_id}/videos`
-        : undefined;
-}
-
-async function fetchItemsForSource(item: NavItem): Promise<TrackItem[]> {
-  const url = urlForItem(item);
-  return url ? (await fetch(url)).json() : [];
+    ? [{ kind: "auto", id: item.id }]
+    : item.db_id == null
+      ? []
+      : item.kind === "playlist"
+        ? [{ kind: "playlist", id: item.db_id }]
+        : item.kind === "channel"
+          ? [{ kind: "channel", id: item.db_id }]
+          : [];
 }
 
 async function loadSources(data: SidebarData, sources: string[]) {
   const all = [...data.auto_playlists, ...data.user_playlists, ...data.youtube_channels];
-  const items = all.filter((i) => sources.includes(i.id));
-  if (items.length > 0) {
-    const results = await Promise.all(items.map(fetchItemsForSource));
-    useStore.setState({ tracks: results.flat() });
+  const picked = all.filter((i) => sources.includes(i.id)).flatMap(navSource);
+  if (picked.length > 0) {
+    const results = await Promise.all(picked.map(loadItems));
+    if (useStore.getState().sources === sources) {
+      useStore.setState({ tracks: results.flat(), trackSources: picked });
+    }
   }
 }
 
@@ -37,12 +36,12 @@ export function Sidebar() {
   const [multiSelect, setMultiSelect] = useState(sources.length > 1);
 
   async function refetch() {
-    const next: SidebarData = await get("sidebar");
+    const next = await get<SidebarData>("sidebar");
     setData(next);
   }
 
   useEffect(() => {
-    void get("sidebar").then((next: SidebarData) => {
+    void get<SidebarData>("sidebar").then((next) => {
       setData(next);
       return loadSources(next, useStore.getState().sources);
     });
@@ -50,7 +49,7 @@ export function Sidebar() {
 
   useEffect(() => {
     if (refreshCount > 0) {
-      void get("sidebar").then(setData);
+      void get<SidebarData>("sidebar").then(setData);
     }
   }, [refreshCount]);
 

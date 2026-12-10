@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrackItem, PlaylistInfo } from "./types";
 import { useStore } from "./state";
-import { post, get } from "./api";
+import { post, get, itemKey, playFrom } from "./api";
 import { cx, showContextMenu } from "./util";
 import { COLUMNS, GRID_COLS, renderRows } from "./trackGrid";
 import styles from "./TrackTable.module.css";
@@ -35,18 +35,22 @@ function visibleOrder(tracks: TrackItem[], query: string, sort: Sort | null) {
   return found.map(({ index }) => index);
 }
 
-function trackBody(track: TrackItem) {
-  return track.f ? { track_filename: track.f } : { youtube_video_id: track.video_db_id };
+function isCurrent(
+  track: TrackItem,
+  file: string | null | undefined,
+  video: number | null | undefined,
+) {
+  return file ? track.f === file : video != null && track.video_db_id === video;
 }
 
 function trackContextMenu(e: MouseEvent, track: TrackItem) {
   e.preventDefault();
   showContextMenu(e, [
-    { label: "Add to Queue", action: () => void post("queue", trackBody(track)) },
+    { label: "Add to Queue", action: () => void post("queue", itemKey(track)) },
     {
       label: "Add to Playlist...",
       action: async () => {
-        const playlists: PlaylistInfo[] = await get("playlists");
+        const playlists = await get<PlaylistInfo[]>("playlists");
         if (playlists.length === 0) {
           alert("No playlists yet.");
         } else {
@@ -54,7 +58,7 @@ function trackContextMenu(e: MouseEvent, track: TrackItem) {
             e,
             playlists.map((pl) => ({
               label: pl.name,
-              action: () => void post(`playlists/${pl.id}/items`, trackBody(track)),
+              action: () => void post(`playlists/${pl.id}/items`, itemKey(track)),
             })),
           );
         }
@@ -70,7 +74,9 @@ function rowIndex(target: EventTarget) {
 
 export function TrackTable() {
   const tracks = useStore((s) => s.tracks);
-  const playingIndex = useStore((s) => s.playback?.current_index);
+  const trackSources = useStore((s) => s.trackSources);
+  const playingFile = useStore((s) => s.playback?.current_track?.f);
+  const playingVideo = useStore((s) => s.playback?.current_track?.video_db_id);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort | null>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -83,10 +89,21 @@ export function TrackTable() {
   }, [tracks, order]);
 
   useEffect(() => {
-    const row = body.current?.querySelector(`[data-index="${playingIndex}"]`);
-    row?.setAttribute("data-playing", "");
-    return () => row?.removeAttribute("data-playing");
-  }, [playingIndex, tracks, order]);
+    const rows = tracks.flatMap((track, index) => {
+      const row = isCurrent(track, playingFile, playingVideo)
+        ? body.current?.querySelector(`[data-index="${index}"]`)
+        : null;
+      return row ? [row] : [];
+    });
+    for (const row of rows) {
+      row.setAttribute("data-playing", "");
+    }
+    return () => {
+      for (const row of rows) {
+        row.removeAttribute("data-playing");
+      }
+    };
+  }, [playingFile, playingVideo, tracks, order]);
 
   return (
     <>
@@ -122,8 +139,9 @@ export function TrackTable() {
           className={styles.scroll}
           onDoubleClick={(e) => {
             const index = rowIndex(e.target);
-            if (index !== null) {
-              void post("playback/play", { index });
+            const track = index === null ? undefined : tracks[index];
+            if (index !== null && track) {
+              void playFrom(trackSources, track, order.indexOf(index), order);
             }
           }}
           onContextMenu={(e) => {

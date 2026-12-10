@@ -42,6 +42,7 @@ export function App() {
               </button>
             ))}
           </div>
+          <ErrorBar />
           {view === "radio" ? (
             <Radio />
           ) : view === "table" ? (
@@ -52,5 +53,19 @@ export function App() {
         </div>
       </div>
     </>
+  );
+}
+
+function ErrorBar() {
+  const error = useStore((s) => s.error);
+  return (
+    error && (
+      <div className={styles.error} role="alert">
+        <span>{error}</span>
+        <button onClick={() => useStore.setState({ error: null })} title="Dismiss">
+          {"✕"}
+        </button>
+      </div>
+    )
   );
 }

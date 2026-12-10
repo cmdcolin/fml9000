@@ -2,12 +2,15 @@ mod api;
 mod radio;
 mod server;
 mod shelf;
+mod source;
 mod state;
 mod stream;
 mod wall;
 mod ws;
 
 use state::{AppState, AudioCommand};
+
+const TICK: std::time::Duration = std::time::Duration::from_millis(250);
 
 fn refresh_youtube_channels(state: &AppState) {
     let channels = fml9000_core::get_youtube_channels().unwrap_or_default();
@@ -181,14 +184,15 @@ async fn main() {
     });
 
     let tick_state = state.clone();
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
-        loop {
-            interval.tick().await;
-            let state = tick_state.clone();
-            tokio::task::spawn_blocking(move || state.tick());
-            tick_state.broadcast_state();
-        }
+    std::thread::spawn(move || loop {
+        tick_state.tick();
+        std::thread::sleep(TICK);
+    });
+
+    let broadcast_state = state.clone();
+    std::thread::spawn(move || loop {
+        broadcast_state.broadcast_state();
+        std::thread::sleep(TICK);
     });
 
     let app = server::create_router(state);

@@ -20,12 +20,13 @@ export interface PlaybackState {
   paused: boolean;
   position_secs: number;
   duration_secs: number | null;
-  current_index: number | null;
   current_track: {
     title: string;
     artist: string;
     album: string;
     duration_str: string;
+    f: string | null;
+    video_db_id: number | null;
   } | null;
   shuffle_enabled: boolean;
   repeat_mode: RepeatMode;
@@ -81,4 +82,15 @@ export interface PlaylistInfo {
   id: number;
   name: string;
   created_at: string;
+}
+
+export type Source =
+  | { kind: "auto"; id: string }
+  | { kind: "playlist"; id: number }
+  | { kind: "channel"; id: number }
+  | { kind: "album"; artist: string; album: string };
+
+export interface ItemKey {
+  track_filename?: string;
+  youtube_video_id?: number;
 }

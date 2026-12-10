@@ -1,27 +1,64 @@
-export async function post(path: string, body?: unknown) {
-  const resp = await fetch(`/api/${path}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  return resp.json();
+import { useStore } from "./state";
+import type { ItemKey, Source, TrackItem } from "./types";
+
+async function request(path: string, init?: RequestInit) {
+  const resp = await fetch(`/api/${path}`, init);
+  if (!resp.ok) {
+    const message = (await resp.text()) || resp.statusText;
+    useStore.setState({ error: message });
+    throw new Error(message);
+  }
+  return resp;
 }
 
-export async function get(path: string) {
-  const resp = await fetch(`/api/${path}`);
-  return resp.json();
+async function send(path: string, method: string, body?: unknown) {
+  try {
+    await request(path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    useStore.setState({ error: null });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export async function del(path: string) {
-  const resp = await fetch(`/api/${path}`, { method: "DELETE" });
-  return resp.json();
+export async function get<T>(path: string): Promise<T> {
+  return (await request(path)).json();
 }
 
-export async function put(path: string, body: unknown) {
-  const resp = await fetch(`/api/${path}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  return resp.json();
+export function post(path: string, body?: unknown) {
+  return send(path, "POST", body);
+}
+
+export function put(path: string, body: unknown) {
+  return send(path, "PUT", body);
+}
+
+export function del(path: string) {
+  return send(path, "DELETE");
+}
+
+function sourcePath(source: Source) {
+  return source.kind === "auto"
+    ? `sources/${source.id}`
+    : source.kind === "playlist"
+      ? `playlists/${source.id}/items`
+      : source.kind === "channel"
+        ? `youtube/channels/${source.id}/videos`
+        : `albums/${encodeURIComponent(source.artist)}/${encodeURIComponent(source.album)}`;
+}
+
+export function loadItems(source: Source) {
+  return get<TrackItem[]>(sourcePath(source));
+}
+
+export function itemKey(track: TrackItem): ItemKey {
+  return track.f ? { track_filename: track.f } : { youtube_video_id: track.video_db_id };
+}
+
+export function playFrom(sources: Source[], track: TrackItem, index: number, order?: number[]) {
+  return post("playback/play", { sources, order, index, key: itemKey(track) });
 }

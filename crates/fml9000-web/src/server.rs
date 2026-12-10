@@ -1,24 +1,37 @@
+use axum::extract::Request;
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post, put};
 use axum::Router;
 use std::sync::Arc;
 use tower_http::services::ServeDir;
 
 use crate::api::{
-    browse, playback, playlists, queue, radio, shelf, sidebar, sources, thumbnails, tracks,
-    youtube,
+    browse, playback, playlists, queue, radio, shelf, sidebar, sources, thumbnails, youtube,
 };
 use crate::state::AppState;
 use crate::ws;
 
+fn from_another_site(headers: &HeaderMap) -> bool {
+    let value = |name| headers.get(name).and_then(|v| v.to_str().ok());
+    value(header::ORIGIN).zip(value(header::HOST)).is_some_and(|(origin, host)| {
+        origin.split_once("://").map(|(_, rest)| rest) != Some(host)
+    })
+}
+
+async fn same_site_only(request: Request, next: Next) -> Response {
+    if from_another_site(request.headers()) {
+        (StatusCode::FORBIDDEN, "Requests from other sites are not allowed").into_response()
+    } else {
+        next.run(request).await
+    }
+}
+
 pub fn create_router(state: Arc<AppState>) -> Router {
     let api = Router::new()
-        // Tracks
-        .route("/tracks", get(tracks::get_tracks))
-        // Sidebar navigation
         .route("/sidebar", get(sidebar::get_sidebar))
-        // Source items (auto playlists)
         .route("/sources/{source_id}", get(sources::get_source_items))
-        // Playback
         .route("/playback/state", get(playback::get_state))
         .route("/playback/play", post(playback::play))
         .route("/playback/pause", post(playback::pause))
@@ -37,17 +50,12 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/radio/play", post(radio::play))
         .route("/shelf", get(shelf::list))
         .route("/shelf/clear", post(shelf::clear))
-        // Browse (albums)
         .route("/albums", get(browse::get_albums))
         .route("/albums/{artist}/{album}", get(browse::get_album_tracks))
-        // Thumbnails
         .route("/thumbnails", get(thumbnails::get_thumbnail))
-        // Queue
-        .route("/queue", get(queue::get))
         .route("/queue", post(queue::add))
         .route("/queue/clear", post(queue::clear))
         .route("/queue/remove", post(queue::remove))
-        // Playlists
         .route("/playlists", get(playlists::list))
         .route("/playlists", post(playlists::create))
         .route("/playlists/{id}", delete(playlists::delete))
@@ -55,7 +63,6 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/playlists/{id}/items", get(playlists::get_items))
         .route("/playlists/{id}/items", post(playlists::add_item))
         .route("/playlists/{id}/items/remove", post(playlists::remove_item))
-        // YouTube
         .route("/youtube/channels", get(youtube::list_channels))
         .route("/youtube/channels", post(youtube::add_channel))
         .route("/youtube/channels/{id}", delete(youtube::delete_channel))
@@ -67,5 +74,32 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .nest("/api", api)
         .route("/ws", get(ws::ws_handler))
         .fallback_service(ServeDir::new(static_dir))
+        .layer(middleware::from_fn(same_site_only))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(origin: Option<&str>, host: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::HOST, host.parse().unwrap());
+        if let Some(origin) = origin {
+            headers.insert(header::ORIGIN, origin.parse().unwrap());
+        }
+        headers
+    }
+
+    #[test]
+    fn allows_the_page_itself_and_clients_without_an_origin() {
+        assert!(!from_another_site(&headers(Some("http://pi.local:8080"), "pi.local:8080")));
+        assert!(!from_another_site(&headers(None, "pi.local:8080")));
+    }
+
+    #[test]
+    fn refuses_other_sites() {
+        assert!(from_another_site(&headers(Some("https://evil.example"), "localhost:8080")));
+        assert!(from_another_site(&headers(Some("null"), "localhost:8080")));
+    }
 }

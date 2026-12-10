@@ -1,14 +1,13 @@
-use axum::extract::{Path, State};
+use axum::extract::Path;
 use axum::http::StatusCode;
 use axum::Json;
 use fml9000_core::{
     add_youtube_channel, add_youtube_videos, delete_youtube_channel, get_video_ids_for_channel,
-    get_videos_for_channel, get_youtube_channels, update_channel_last_fetched, MediaItem,
+    get_youtube_channels, update_channel_last_fetched,
 };
-use std::sync::Arc;
 
-use crate::api::queue::media_item_to_json;
-use crate::state::AppState;
+use super::sources::{list, Items};
+use crate::source::Source;
 
 #[derive(serde_derive::Serialize)]
 pub struct ChannelJson {
@@ -21,7 +20,6 @@ pub struct ChannelJson {
 }
 
 pub async fn list_channels(
-    State(_state): State<Arc<AppState>>,
 ) -> Result<Json<Vec<ChannelJson>>, (StatusCode, String)> {
     let channels = tokio::task::spawn_blocking(|| get_youtube_channels())
         .await
@@ -43,19 +41,8 @@ pub async fn list_channels(
     ))
 }
 
-pub async fn get_channel_videos(
-    State(state): State<Arc<AppState>>,
-    Path(id): Path<i32>,
-) -> Result<Json<Vec<crate::api::tracks::MediaItemJson>>, (StatusCode, String)> {
-    let videos = tokio::task::spawn_blocking(move || get_videos_for_channel(id))
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    let items: Vec<MediaItem> = videos.into_iter().map(MediaItem::Video).collect();
-    *state.playlist_items.write().unwrap() = items.clone();
-
-    Ok(Json(items.iter().map(media_item_to_json).collect()))
+pub async fn get_channel_videos(Path(id): Path<i32>) -> Items {
+    list(Source::Channel { id }).await
 }
 
 #[derive(serde_derive::Deserialize)]
@@ -64,7 +51,6 @@ pub struct AddChannelRequest {
 }
 
 pub async fn add_channel(
-    State(_state): State<Arc<AppState>>,
     Json(req): Json<AddChannelRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     let url = req.url;
@@ -115,7 +101,6 @@ pub async fn add_channel(
 }
 
 pub async fn delete_channel(
-    State(_state): State<Arc<AppState>>,
     Path(id): Path<i32>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
     tokio::task::spawn_blocking(move || delete_youtube_channel(id))

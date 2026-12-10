@@ -4,11 +4,16 @@ use axum::Json;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use crate::state::{AppState, AudioCommand};
+use super::{act, Reply};
+use crate::source::{ItemKey, Source};
+use crate::state::{AppState, AudioCommand, PlaybackState};
 
 #[derive(serde_derive::Deserialize)]
 pub struct PlayRequest {
+    pub sources: Vec<Source>,
+    pub order: Option<Vec<usize>>,
     pub index: usize,
+    pub key: ItemKey,
 }
 
 #[derive(serde_derive::Deserialize)]
@@ -21,103 +26,9 @@ pub struct VolumeRequest {
     pub volume: f32,
 }
 
-pub async fn play(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<PlayRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    state
-        .play_index(req.index)
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-    Ok(Json(serde_json::json!({"ok": true})))
-}
-
-pub async fn pause(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    state.send_audio(AudioCommand::Pause);
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn resume(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    state.send_audio(AudioCommand::Resume);
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn stop(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    state.stop();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn next(
-    State(state): State<Arc<AppState>>,
-) -> Json<serde_json::Value> {
-    state.play_next();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn prev(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    if state.radio_on() {
-        state.send_audio(AudioCommand::Seek(0.0));
-        state.broadcast_state();
-        Ok(Json(serde_json::json!({"ok": true})))
-    } else {
-        let current_index = *state.current_index.read().unwrap();
-        let playlist_len = state.playlist_items.read().unwrap().len();
-
-        match fml9000_core::compute_prev_index(current_index, playlist_len) {
-            fml9000_core::NextTrackResult::PlayIndex(idx) => {
-                state
-                    .play_index(idx)
-                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-                Ok(Json(serde_json::json!({"ok": true, "index": idx})))
-            }
-            fml9000_core::NextTrackResult::Stop => {
-                state.stop();
-                Ok(Json(serde_json::json!({"ok": true, "stopped": true})))
-            }
-        }
-    }
-}
-
-pub async fn seek(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<SeekRequest>,
-) -> Json<serde_json::Value> {
-    state.send_audio(AudioCommand::Seek(req.position_secs));
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn volume(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<VolumeRequest>,
-) -> Json<serde_json::Value> {
-    state.send_audio(AudioCommand::SetVolume(req.volume));
-    *state.volume.lock().unwrap() = req.volume;
-    state.save_settings();
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
-}
-
-pub async fn get_state(State(state): State<Arc<AppState>>) -> Json<crate::state::PlaybackState> {
-    Json(state.get_playback_state())
-}
-
 #[derive(serde_derive::Deserialize)]
 pub struct ShuffleRequest {
     pub enabled: bool,
-}
-
-pub async fn set_shuffle(
-    State(state): State<Arc<AppState>>,
-    Json(req): Json<ShuffleRequest>,
-) -> Json<serde_json::Value> {
-    state.shuffle_enabled.store(req.enabled, Ordering::Relaxed);
-    state.save_settings();
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
 }
 
 #[derive(serde_derive::Deserialize)]
@@ -125,17 +36,96 @@ pub struct RepeatRequest {
     pub mode: String,
 }
 
+pub async fn play(State(state): State<Arc<AppState>>, Json(req): Json<PlayRequest>) -> Reply {
+    act(state, move |s| {
+        s.play_from(&req.sources, req.order.as_deref(), req.index, &req.key)
+    })
+    .await
+}
+
+pub async fn pause(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, |s| {
+        s.send_audio(AudioCommand::Pause);
+        Ok(())
+    })
+    .await
+}
+
+pub async fn resume(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, |s| {
+        s.send_audio(AudioCommand::Resume);
+        Ok(())
+    })
+    .await
+}
+
+pub async fn stop(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, |s| {
+        s.stop();
+        Ok(())
+    })
+    .await
+}
+
+pub async fn next(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, AppState::play_next).await
+}
+
+pub async fn prev(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, AppState::play_prev).await
+}
+
+pub async fn seek(State(state): State<Arc<AppState>>, Json(req): Json<SeekRequest>) -> Reply {
+    act(state, move |s| {
+        s.send_audio(AudioCommand::Seek(req.position_secs));
+        Ok(())
+    })
+    .await
+}
+
+pub async fn volume(State(state): State<Arc<AppState>>, Json(req): Json<VolumeRequest>) -> Reply {
+    act(state, move |s| {
+        s.send_audio(AudioCommand::SetVolume(req.volume));
+        *s.volume.lock().unwrap() = req.volume;
+        s.save_settings();
+        Ok(())
+    })
+    .await
+}
+
+pub async fn set_shuffle(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<ShuffleRequest>,
+) -> Reply {
+    act(state, move |s| {
+        s.shuffle_enabled.store(req.enabled, Ordering::Relaxed);
+        s.save_settings();
+        Ok(())
+    })
+    .await
+}
+
 pub async fn set_repeat(
     State(state): State<Arc<AppState>>,
     Json(req): Json<RepeatRequest>,
-) -> Json<serde_json::Value> {
+) -> Reply {
     let mode = match req.mode.as_str() {
         "off" => fml9000_core::RepeatMode::Off,
         "one" => fml9000_core::RepeatMode::One,
         _ => fml9000_core::RepeatMode::All,
     };
-    *state.repeat_mode.lock().unwrap() = mode;
-    state.save_settings();
-    state.broadcast_state();
-    Json(serde_json::json!({"ok": true}))
+    act(state, move |s| {
+        *s.repeat_mode.lock().unwrap() = mode;
+        s.save_settings();
+        Ok(())
+    })
+    .await
+}
+
+pub async fn get_state(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<PlaybackState>, (StatusCode, String)> {
+    tokio::task::spawn_blocking(move || Json(state.get_playback_state()))
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
 }

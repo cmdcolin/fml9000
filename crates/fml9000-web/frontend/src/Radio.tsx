@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "./state";
-import { get } from "./api";
+import { get, post } from "./api";
+import { isShortcut } from "./Player";
 import { cx, thumbnailUrl, videoThumbnailUrl } from "./util";
 import type { PlaybackState, Walls } from "./types";
 import { Shelf } from "./Shelf";
@@ -15,22 +16,16 @@ const WALL_CHOICES: { walls: Walls; label: string }[] = [
 export function Radio() {
   const radio = useStore((s) => s.playback?.radio);
   const track = useStore((s) => s.playback?.current_track);
-  const [error, setError] = useState<string | null>(null);
 
-  async function send(
+  function send(
     action: "next" | "keep" | "dig" | "walls" | "play",
     body?: { walls: Walls } | { id: number },
   ) {
-    const resp = await fetch(`/api/radio/${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    setError(resp.ok ? null : await resp.text());
+    return post(`radio/${action}`, body);
   }
 
   useEffect(() => {
-    void get("playback/state").then((s: PlaybackState) => {
+    void get<PlaybackState>("playback/state").then((s) => {
       if (!s.current_track && !s.radio.tuning) {
         void send("next");
       }
@@ -39,7 +34,7 @@ export function Radio() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!(e.target instanceof HTMLInputElement)) {
+      if (isShortcut(e)) {
         if (e.key === "k") void send("keep");
         else if (e.key === "d") void send("dig");
       }
@@ -101,7 +96,6 @@ export function Radio() {
           </button>
         ))}
       </div>
-      {error && <div className={styles.error}>{error}</div>}
       <Shelf onPlay={(id) => void send("play", { id })} />
     </div>
   );

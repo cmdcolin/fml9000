@@ -11,7 +11,7 @@ export function Shelf({ onPlay }: { onPlay: (id: number) => void }) {
   const [tapes, setTapes] = useState<Tape[]>([]);
 
   useEffect(() => {
-    void get("shelf").then(setTapes);
+    void get<Tape[]>("shelf").then(setTapes);
   }, [refreshCount, playing]);
 
   const waiting = tapes.filter((t) => t.video_id !== playing);

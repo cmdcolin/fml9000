@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import type { AlbumItem, TrackItem } from "./types";
+import type { AlbumItem, Source, TrackItem } from "./types";
 import { useStore } from "./state";
-import { get, post } from "./api";
+import { get, loadItems, playFrom } from "./api";
 import { fmtDur, thumbnailUrl, videoThumbnailUrl } from "./util";
 import styles from "./Browse.module.css";
 
@@ -10,6 +10,7 @@ const ALBUM_SOURCES = ["all-tracks", "all-media"];
 
 interface AlbumDetail {
   album: AlbumItem;
+  source: Source;
   tracks: TrackItem[];
 }
 
@@ -37,6 +38,7 @@ function itemTooltip(item: TrackItem) {
 
 export function Browse() {
   const tracks = useStore((s) => s.tracks);
+  const trackSources = useStore((s) => s.trackSources);
   const isAlbumView = useStore((s) => s.sources.every((id) => ALBUM_SOURCES.includes(id)));
   const [query, setQuery] = useState("");
   const [detail, setDetail] = useState<AlbumDetail | null>(null);
@@ -44,7 +46,7 @@ export function Browse() {
   const [albums, setAlbums] = useState<AlbumItem[]>([]);
 
   useEffect(() => {
-    void get("albums").then(setAlbums);
+    void get<AlbumItem[]>("albums").then(setAlbums);
   }, []);
 
   const q = query.toLowerCase();
@@ -60,11 +62,8 @@ export function Browse() {
   const totalCount = isAlbumView ? filteredAlbums.length : filteredItems.length;
 
   async function openAlbum(album: AlbumItem) {
-    const list: TrackItem[] = await get(
-      `albums/${encodeURIComponent(album.artist)}/${encodeURIComponent(album.album)}`,
-    );
-    useStore.setState({ tracks: list });
-    setDetail({ album, tracks: list });
+    const source: Source = { kind: "album", artist: album.artist, album: album.album };
+    setDetail({ album, source, tracks: await loadItems(source) });
   }
 
   return (
@@ -88,7 +87,7 @@ export function Browse() {
             <div
               key={t.f ?? i}
               className={styles.detailRow}
-              onDoubleClick={() => void post("playback/play", { index: i })}
+              onDoubleClick={() => void playFrom([detail.source], t, i)}
             >
               <span className={styles.detailNum}>{t.tr ?? i + 1}</span>
               <span>{t.t}</span>
@@ -122,18 +121,23 @@ export function Browse() {
                       onClick={() => void openAlbum(album)}
                     />
                   ))
-              : filteredItems
-                  .slice(0, visibleCount)
-                  .map(({ item, index }) => (
-                    <BrowseCard
-                      key={index}
-                      imgSrc={cardImgSrc(item)}
-                      title={item.t ?? "Unknown"}
-                      subtitle={item.ar ?? ""}
-                      tooltip={itemTooltip(item)}
-                      onDoubleClick={() => void post("playback/play", { index })}
-                    />
-                  ))}
+              : filteredItems.slice(0, visibleCount).map(({ item, index }, position) => (
+                  <BrowseCard
+                    key={index}
+                    imgSrc={cardImgSrc(item)}
+                    title={item.t ?? "Unknown"}
+                    subtitle={item.ar ?? ""}
+                    tooltip={itemTooltip(item)}
+                    onDoubleClick={() =>
+                      void playFrom(
+                        trackSources,
+                        item,
+                        position,
+                        filteredItems.map((found) => found.index),
+                      )
+                    }
+                  />
+                ))}
           </div>
           {visibleCount < totalCount && (
             <div className={styles.showMore}>

@@ -1,8 +1,8 @@
 use fml9000_core::{
     add_to_playlist, compute_next_index, create_playlist, get_all_videos, get_channel_name_map,
-    get_playlist_items, get_user_playlists, load_track_by_filename, load_tracks, load_video_by_id,
-    mark_as_played, pop_queue_front, queue_len, update_play_stats, AudioPlayer, MediaItem,
-    NextTrackResult,
+    compute_prev_index, get_playlist_items, get_user_playlists, load_track_by_filename,
+    load_tracks, load_video_by_id, mark_as_played, pop_queue_front, update_play_stats,
+    AudioPlayer, MediaItem, NextTrackResult,
 };
 use rodio::{Decoder, Source};
 use std::fs::File;
@@ -14,6 +14,7 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 use crate::radio::{self, Dig, Radio, Walls};
+use crate::source::{self, ItemKey};
 use crate::stream::Stream;
 use crate::wall::WallCache;
 
@@ -25,7 +26,6 @@ pub struct PlaybackState {
     pub paused: bool,
     pub position_secs: f64,
     pub duration_secs: Option<f64>,
-    pub current_index: Option<usize>,
     pub current_track: Option<TrackInfo>,
     pub shuffle_enabled: bool,
     pub repeat_mode: String,
@@ -39,6 +39,8 @@ pub struct TrackInfo {
     pub artist: String,
     pub album: String,
     pub duration_str: String,
+    pub f: Option<String>,
+    pub video_db_id: Option<i32>,
 }
 
 pub enum AudioCommand {
@@ -158,8 +160,8 @@ enum PlayStats {
 
 pub struct AppState {
     audio_tx: mpsc::Sender<AudioCommand>,
-    pub playlist_items: RwLock<Vec<MediaItem>>,
-    pub current_index: RwLock<Option<usize>>,
+    playlist_items: RwLock<Vec<MediaItem>>,
+    current_index: RwLock<Option<usize>>,
     pub shuffle_enabled: AtomicBool,
     pub repeat_mode: Mutex<fml9000_core::RepeatMode>,
     pub ws_broadcast: broadcast::Sender<String>,
@@ -231,7 +233,21 @@ impl AppState {
         rx.recv().map_err(|e| format!("Audio thread error: {e}"))?
     }
 
-    pub fn play_index(&self, index: usize) -> Result<(), String> {
+    pub fn play_from(
+        &self,
+        sources: &[source::Source],
+        order: Option<&[usize]>,
+        index: usize,
+        key: &ItemKey,
+    ) -> Result<(), String> {
+        let items = source::arrange(source::load_all(sources)?, order);
+        let index = source::find(&items, key, index)
+            .ok_or("That item is no longer in this list. Reload and try again.")?;
+        *self.playlist_items.write().unwrap() = items;
+        self.play_index(index)
+    }
+
+    fn play_index(&self, index: usize) -> Result<(), String> {
         let item = self
             .playlist_items
             .read()
@@ -289,6 +305,8 @@ impl AppState {
                     artist: item.artist_with_channel_names(&get_channel_name_map()),
                     album: item.album().to_string(),
                     duration_str: item.duration_str(),
+                    f: item.track_filename().map(str::to_string),
+                    video_db_id: item.video_db_id(),
                 },
             });
 
@@ -427,46 +445,54 @@ impl AppState {
         self.radio.lock().unwrap().on
     }
 
-    pub fn play_next(&self) {
+    pub fn play_next(&self) -> Result<(), String> {
         if self.radio_on() {
-            if let Err(e) = self.radio_next() {
-                eprintln!("Radio: {e}");
-                self.stop();
-            }
+            self.radio_next().inspect_err(|_| self.stop())
         } else {
-            self.play_next_in_list();
+            match pop_queue_front() {
+                Some(item) => self.play_queued(&item),
+                None => self.play_next_in_list(),
+            }
         }
     }
 
-    fn play_next_in_list(&self) {
-        if queue_len() > 0 {
-            if let Some(queue_item) = pop_queue_front() {
-                let items = self.playlist_items.read().unwrap();
-                for (i, playlist_item) in items.iter().enumerate() {
-                    let matches = match (&queue_item, playlist_item) {
-                        (MediaItem::Track(a), MediaItem::Track(b)) => a.filename == b.filename,
-                        (MediaItem::Video(a), MediaItem::Video(b)) => a.id == b.id,
-                        _ => false,
-                    };
-                    if matches {
-                        drop(items);
-                        let _ = self.play_index(i);
-                        return;
-                    }
-                }
-            }
+    fn play_queued(&self, item: &MediaItem) -> Result<(), String> {
+        if self.play_item(item)? {
+            self.radio.lock().unwrap().on = false;
+            self.broadcast_state();
         }
+        Ok(())
+    }
 
+    fn play_next_in_list(&self) -> Result<(), String> {
         let current_index = *self.current_index.read().unwrap();
         let playlist_len = self.playlist_items.read().unwrap().len();
         let shuffle = self.shuffle_enabled.load(Ordering::Relaxed);
         let repeat = *self.repeat_mode.lock().unwrap();
 
         match compute_next_index(current_index, playlist_len, shuffle, repeat) {
-            NextTrackResult::PlayIndex(idx) => {
-                let _ = self.play_index(idx);
+            NextTrackResult::PlayIndex(idx) => self.play_index(idx),
+            NextTrackResult::Stop => {
+                self.stop();
+                Ok(())
             }
-            NextTrackResult::Stop => self.stop(),
+        }
+    }
+
+    pub fn play_prev(&self) -> Result<(), String> {
+        if self.radio_on() {
+            self.send_audio(AudioCommand::Seek(0.0));
+            Ok(())
+        } else {
+            let current_index = *self.current_index.read().unwrap();
+            let playlist_len = self.playlist_items.read().unwrap().len();
+            match compute_prev_index(current_index, playlist_len) {
+                NextTrackResult::PlayIndex(idx) => self.play_index(idx),
+                NextTrackResult::Stop => {
+                    self.stop();
+                    Ok(())
+                }
+            }
         }
     }
 
@@ -515,7 +541,9 @@ impl AppState {
 
         // Auto-advance: detect track finished
         if audio.empty && !audio.paused && self.was_playing.swap(false, Ordering::Relaxed) {
-            self.play_next();
+            if let Err(e) = self.play_next() {
+                eprintln!("Could not play the next item: {e}");
+            }
         } else if audio.playing {
             self.was_playing.store(true, Ordering::Relaxed);
         }
@@ -534,7 +562,6 @@ impl AppState {
 
     pub fn get_playback_state(&self) -> PlaybackState {
         let audio = self.get_audio_state();
-        let current_index = *self.current_index.read().unwrap();
         let current_track = self
             .now_playing
             .read()
@@ -548,7 +575,6 @@ impl AppState {
             paused: audio.paused,
             position_secs: audio.position_secs,
             duration_secs: audio.duration_secs,
-            current_index,
             current_track,
             shuffle_enabled: self.shuffle_enabled.load(Ordering::Relaxed),
             repeat_mode: format!("{:?}", repeat_mode).to_lowercase(),
@@ -558,12 +584,14 @@ impl AppState {
     }
 
     pub fn broadcast_state(&self) {
-        let state = self.get_playback_state();
-        if let Ok(json) = serde_json::to_string(&serde_json::json!({
-            "type": "playback_state",
-            "data": state,
-        })) {
-            let _ = self.ws_broadcast.send(json);
+        if self.ws_broadcast.receiver_count() > 0 {
+            let state = self.get_playback_state();
+            if let Ok(json) = serde_json::to_string(&serde_json::json!({
+                "type": "playback_state",
+                "data": state,
+            })) {
+                let _ = self.ws_broadcast.send(json);
+            }
         }
     }
 
