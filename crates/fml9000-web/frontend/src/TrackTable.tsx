@@ -1,132 +1,139 @@
-import { For, createMemo } from "solid-js";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrackItem, PlaylistInfo } from "./types";
-import {
-  tracks, filteredIndices, searchQuery,
-  filterTracks, sortTracks, sortCol, sortAsc, playbackState,
-} from "./state";
+import { useStore } from "./state";
 import { post, get } from "./api";
-import { fmtDur, showContextMenu } from "./util";
+import { cx, showContextMenu } from "./util";
+import { COLUMNS, GRID_COLS, renderRows } from "./trackGrid";
 import styles from "./TrackTable.module.css";
 
-interface Column {
+const collator = new Intl.Collator(undefined, { sensitivity: "base" });
+
+interface Sort {
   key: keyof TrackItem;
-  label: string;
-  flex: string;
-  dim?: boolean;
-  fmt?: (v: string | number | null | undefined) => string;
+  asc: boolean;
 }
 
-const COLUMNS: Column[] = [
-  { key: "t", label: "Title", flex: "3fr" },
-  { key: "ar", label: "Artist", flex: "2fr" },
-  { key: "al", label: "Album", flex: "2fr" },
-  { key: "tr", label: "Track", flex: "60px", dim: true },
-  { key: "g", label: "Genre", flex: "1fr", dim: true },
-  { key: "d", label: "Duration", flex: "70px", dim: true, fmt: (v) => fmtDur(v as number | null) },
-  { key: "pc", label: "Plays", flex: "60px", dim: true, fmt: (v) => (v ? String(v) : "") },
-  { key: "lp", label: "Last Played", flex: "90px", dim: true },
-];
+function visibleOrder(tracks: TrackItem[], query: string, sort: Sort | null) {
+  const q = query.toLowerCase();
+  const found = tracks
+    .map((track, index) => ({ track, index }))
+    .filter(
+      ({ track: t }) => !q || [t.t, t.ar, t.al, t.g].some((field) => field?.toLowerCase().includes(q))
+    );
+  if (sort) {
+    found.sort((a, b) => {
+      const va = a.track[sort.key] ?? "";
+      const vb = b.track[sort.key] ?? "";
+      const order =
+        typeof va === "number" && typeof vb === "number"
+          ? va - vb
+          : collator.compare(String(va), String(vb));
+      return sort.asc ? order : -order;
+    });
+  }
+  return found.map(({ index }) => index);
+}
 
-const GRID_COLS = COLUMNS.map((c) => c.flex).join(" ");
+function trackBody(track: TrackItem) {
+  return track.f ? { track_filename: track.f } : { youtube_video_id: track.video_db_id };
+}
 
 function trackContextMenu(e: MouseEvent, track: TrackItem) {
   e.preventDefault();
   showContextMenu(e, [
-    {
-      label: "Add to Queue",
-      action: () => {
-        if (track.f) post("queue", { track_filename: track.f });
-        else if (track.video_db_id) post("queue", { youtube_video_id: track.video_db_id });
-      },
-    },
+    { label: "Add to Queue", action: () => void post("queue", trackBody(track)) },
     {
       label: "Add to Playlist...",
       action: async () => {
         const playlists: PlaylistInfo[] = await get("playlists");
-        if (playlists.length === 0) { alert("No playlists yet."); return; }
-        showContextMenu(e, playlists.map((pl) => ({
-          label: pl.name,
-          action: () => {
-            const body: Record<string, unknown> = {};
-            if (track.f) body.track_filename = track.f;
-            else if (track.video_db_id) body.youtube_video_id = track.video_db_id;
-            post(`playlists/${pl.id}/items`, body);
-          },
-        })));
+        if (playlists.length === 0) {
+          alert("No playlists yet.");
+        } else {
+          showContextMenu(
+            e,
+            playlists.map((pl) => ({
+              label: pl.name,
+              action: () => void post(`playlists/${pl.id}/items`, trackBody(track)),
+            }))
+          );
+        }
       },
     },
   ]);
 }
 
-export function TrackTable() {
-  const rows = createMemo(() => {
-    const items = tracks();
-    const indices = filteredIndices();
-    const result: { idx: number; track: TrackItem }[] = [];
-    for (const idx of indices) {
-      if (items[idx]) {
-        result.push({ idx, track: items[idx] });
-      }
-    }
-    return result;
-  });
+function rowIndex(target: EventTarget) {
+  const row = target instanceof Element ? target.closest("[data-index]") : null;
+  return row ? Number(row.getAttribute("data-index")) : null;
+}
 
-  const playingIndex = createMemo(() => playbackState()?.current_index ?? null);
+export function TrackTable() {
+  const tracks = useStore((s) => s.tracks);
+  const playingIndex = useStore((s) => s.playback?.current_index);
+  const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<Sort | null>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const order = useMemo(() => visibleOrder(tracks, query, sort), [tracks, query, sort]);
+
+  useEffect(() => {
+    if (body.current) {
+      renderRows(body.current, tracks, order);
+    }
+  }, [tracks, order]);
+
+  useEffect(() => {
+    const row = body.current?.querySelector(`[data-index="${playingIndex}"]`);
+    row?.setAttribute("data-playing", "");
+    return () => row?.removeAttribute("data-playing");
+  }, [playingIndex, tracks, order]);
 
   return (
-    <div class={styles.container}>
-      <div class={styles.header} style={{ "grid-template-columns": GRID_COLS }}>
-        <For each={COLUMNS}>
-          {(col) => (
+    <>
+      <div className={styles.searchBar}>
+        <input
+          type="text"
+          className={styles.searchInput}
+          placeholder="Search tracks..."
+          value={query}
+          onChange={(e) => setQuery(e.currentTarget.value)}
+        />
+        <span className={styles.trackCount}>{order.length} items</span>
+      </div>
+      <div className={styles.container}>
+        <div className={styles.header} style={{ gridTemplateColumns: GRID_COLS }}>
+          {COLUMNS.map((col) => (
             <div
-              class={styles.th}
-              classList={{
-                [styles.sortAsc!]: sortCol() === col.key && sortAsc(),
-                [styles.sortDesc!]: sortCol() === col.key && !sortAsc(),
-              }}
-              onclick={() => sortTracks(col.key)}
+              key={col.key}
+              className={cx(
+                styles.th,
+                sort?.key === col.key && (sort.asc ? styles.sortAsc : styles.sortDesc)
+              )}
+              onClick={() =>
+                setSort({ key: col.key, asc: sort?.key === col.key ? !sort.asc : true })
+              }
             >
               {col.label}
             </div>
-          )}
-        </For>
+          ))}
+        </div>
+        <div
+          ref={body}
+          className={styles.scroll}
+          onDoubleClick={(e) => {
+            const index = rowIndex(e.target);
+            if (index !== null) {
+              void post("playback/play", { index });
+            }
+          }}
+          onContextMenu={(e) => {
+            const index = rowIndex(e.target);
+            const track = index === null ? undefined : tracks[index];
+            if (track) {
+              trackContextMenu(e.nativeEvent, track);
+            }
+          }}
+        />
       </div>
-      <div class={styles.scroll}>
-        <For each={rows()}>
-          {(row) => (
-            <div
-              class={styles.row}
-              classList={{ [styles.playing!]: playingIndex() === row.idx }}
-              style={{ "grid-template-columns": GRID_COLS }}
-              ondblclick={() => post("playback/play", { index: row.idx })}
-              oncontextmenu={(e) => trackContextMenu(e, row.track)}
-            >
-              <For each={COLUMNS}>
-                {(col) => (
-                  <div class={styles.cell} classList={{ [styles.cellDim!]: !!col.dim }}>
-                    {col.fmt ? col.fmt(row.track[col.key]) : String(row.track[col.key] ?? "")}
-                  </div>
-                )}
-              </For>
-            </div>
-          )}
-        </For>
-      </div>
-    </div>
-  );
-}
-
-export function SearchBar() {
-  return (
-    <div class={styles.searchBar}>
-      <input
-        type="text"
-        class={styles.searchInput}
-        placeholder="Search tracks..."
-        value={searchQuery()}
-        oninput={(e) => filterTracks(e.currentTarget.value)}
-      />
-      <span class={styles.trackCount}>{filteredIndices().length} items</span>
-    </div>
+    </>
   );
 }

@@ -1,0 +1,100 @@
+.radio {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  overflow: hidden;
+  text-align: center;
+}
+
+.art {
+  flex: 0 1 auto;
+  min-height: 0;
+  height: 60vh;
+  max-width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 120px;
+  color: var(--text-dim);
+}
+
+.title {
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.artist {
+  font-size: 15px;
+  color: var(--text-dim);
+}
+
+.tags {
+  display: flex;
+  gap: 8px;
+  min-height: 20px;
+}
+
+.tag {
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  border-radius: 10px;
+  padding: 1px 10px;
+  font-size: 11px;
+  text-transform: uppercase;
+}
+
+.actions,
+.walls {
+  display: flex;
+  gap: 8px;
+}
+
+.actions button,
+.walls button {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.actions button {
+  padding: 10px 24px;
+  font-size: 15px;
+}
+
+.actions kbd {
+  color: var(--text-dim);
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.walls {
+  margin-top: 8px;
+}
+
+.walls button {
+  padding: 4px 12px;
+  font-size: 12px;
+}
+
+.actions button:hover,
+.walls button:hover {
+  background: var(--bg-hover);
+}
+
+.actions button.on,
+.walls button.on {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.error {
+  color: var(--danger);
+}

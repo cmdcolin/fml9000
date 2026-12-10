@@ -1,64 +1,54 @@
-import { onMount, Show } from "solid-js";
-import { currentView, setCurrentView, connectWebSocket } from "./state";
+import { useStore } from "./state";
 import { Player } from "./Player";
 import { Sidebar } from "./Sidebar";
-import { TrackTable, SearchBar } from "./TrackTable";
+import { TrackTable } from "./TrackTable";
 import { Browse } from "./Browse";
+import { Radio } from "./Radio";
 import { InputDialog } from "./InputDialog";
+import { cx, updateUrlParams } from "./util";
+import type { View } from "./types";
 import styles from "./App.module.css";
-import "./style.css";
 
-export function updateUrlParams(updates: Record<string, string>) {
-  const params = new URLSearchParams(location.search);
-  for (const [k, v] of Object.entries(updates)) {
-    params.set(k, v);
-  }
-  history.replaceState(null, "", `?${params.toString()}`);
+const TABS: { view: View; label: string }[] = [
+  { view: "radio", label: "Radio" },
+  { view: "table", label: "List" },
+  { view: "browse", label: "Browse" },
+];
+
+function switchView(view: View) {
+  useStore.setState({ view });
+  updateUrlParams({ view });
 }
 
 export function App() {
-  onMount(() => {
-    connectWebSocket();
-
-    const params = new URLSearchParams(location.search);
-    const view = params.get("view");
-    if (view === "browse") {
-      setCurrentView("browse");
-    }
-    // Sidebar handles initial data load via URL source param
-  });
-
-  function switchView(view: "table" | "browse") {
-    setCurrentView(view);
-    updateUrlParams({ view });
-  }
+  const view = useStore((s) => s.view);
+  const sources = useStore((s) => s.sources);
 
   return (
     <>
       <InputDialog />
       <Player />
-      <div class={styles.body}>
-        <Sidebar />
-        <div class={styles.content}>
-          <div class={styles.viewTabs}>
-            <button
-              class={styles.viewTab}
-              classList={{ [styles.viewTabActive!]: currentView() === "table" }}
-              onclick={() => switchView("table")}
-            >List</button>
-            <button
-              class={styles.viewTab}
-              classList={{ [styles.viewTabActive!]: currentView() === "browse" }}
-              onclick={() => switchView("browse")}
-            >Browse</button>
+      <div className={styles.body}>
+        {view !== "radio" && <Sidebar />}
+        <div className={styles.content}>
+          <div className={styles.viewTabs}>
+            {TABS.map((tab) => (
+              <button
+                key={tab.view}
+                className={cx(styles.viewTab, view === tab.view && styles.viewTabActive)}
+                onClick={() => switchView(tab.view)}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-          <Show when={currentView() === "table"}>
-            <SearchBar />
+          {view === "radio" ? (
+            <Radio />
+          ) : view === "table" ? (
             <TrackTable />
-          </Show>
-          <Show when={currentView() === "browse"}>
-            <Browse />
-          </Show>
+          ) : (
+            <Browse key={sources.join(",")} />
+          )}
         </div>
       </div>
     </>

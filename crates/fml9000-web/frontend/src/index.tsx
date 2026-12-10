@@ -1,5 +1,10 @@
-import { render } from "solid-js/web";
+import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { connectWebSocket } from "./state";
 import "./style.css";
 
-render(() => <App />, document.getElementById("app")!);
+const root = document.getElementById("app");
+if (root) {
+  connectWebSocket();
+  createRoot(root).render(<App />);
+}

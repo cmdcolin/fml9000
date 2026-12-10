@@ -5,6 +5,22 @@ export function fmtDur(secs: number | null | undefined) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+export function cx(...names: (string | false | undefined)[]) {
+  return names.filter(Boolean).join(" ");
+}
+
+export function thumbnailUrl(filename: string) {
+  return `/api/thumbnails?key=${encodeURIComponent(filename)}`;
+}
+
+export function updateUrlParams(updates: Record<string, string>) {
+  const params = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries(updates)) {
+    params.set(k, v);
+  }
+  history.replaceState(null, "", `?${params.toString()}`);
+}
+
 export interface MenuItem {
   label: string;
   action: () => void;

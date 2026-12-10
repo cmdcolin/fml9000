@@ -7,7 +7,7 @@ A music player written in Rust with multiple frontends: GTK4, TUI, Web, and CLI
 - Inspired by foobar2000
 - Multiple frontends sharing the same library and database:
   - **GTK4 GUI** (`fml9000-gtk`) - desktop app using `gtk4-rs` + libadwaita
-  - **Web UI** (`fml9000-web`) - axum server + SolidJS frontend
+  - **Web UI** (`fml9000-web`) - axum server + React frontend
   - **TUI** (`fml9000-tui`) - terminal UI using `ratatui`
   - **CLI scanner** (`fml9000-scan`) - command-line library management
   - **fzf browser** - shell script using fzf + mpv
@@ -46,7 +46,7 @@ cargo run -p fml9000-web   # web server (http://localhost:8080)
 
 ### Web UI
 
-The web frontend is built with SolidJS + TypeScript and served by an axum
+The web frontend is built with React + TypeScript and served by an axum
 (Rust) server. Audio plays server-side via rodio.
 
 **Production mode** (serve pre-built frontend):
@@ -69,9 +69,19 @@ cargo run -p fml9000-web                      # terminal 1 - axum on :8080
 cd crates/fml9000-web/frontend && pnpm dev    # terminal 2 - vite on :5173
 ```
 
-**Stack**: axum (Rust) server + SolidJS + TypeScript + Vite 8 + CSS Modules
+**Stack**: axum (Rust) server + React (with React Compiler) + TypeScript +
+Vite 8 + CSS Modules
+
+The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
+`content-visibility` lets the browser skip layout for rows off screen.
 
 **Features**:
+- Radio mode (the default view): plays something you haven't heard, with Skip
+  (`n`), Keep (`k`, saves to the "radio keeps" playlist) and Dig (`d`, more from
+  this artist)
+- Walls dial for radio: no walls, anything, or only walls. Harsh noise wall is
+  detected from the audio with `ffmpeg`, in the background, and cached in
+  `~/.config/fml9000/walls.tsv`
 - Track list view with column sorting, search/filter
 - Album browse grid with cover art thumbnails and "show more" pagination
 - Sidebar with auto playlists, user playlists, YouTube channels

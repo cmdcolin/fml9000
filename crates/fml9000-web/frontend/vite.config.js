@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
-import solidPlugin from "vite-plugin-solid";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
 
 export default defineConfig({
-  plugins: [solidPlugin()],
+  plugins: [react(), babel({ presets: [reactCompilerPreset()] })],
   build: {
     outDir: "../static",
     emptyOutDir: true,

@@ -3,7 +3,7 @@
 ## Current State
 
 FML9000 is a Rust music player inspired by foobar2000. The primary interface is
-a **web UI** (axum server + SolidJS/TypeScript frontend), with legacy GTK4 and
+a **web UI** (axum server + React/TypeScript frontend), with legacy GTK4 and
 TUI interfaces also available. All share a SQLite database via `fml9000-core`.
 
 The web UI supports: track list with sorting/search, album browse grid with
@@ -92,8 +92,8 @@ Audio plays server-side via rodio. The server exposes a REST + WebSocket API.
 - **Typed API layer** — the `api.ts` functions return untyped JSON. Generate
   types from the Rust API for end-to-end type safety.
 
-- **Context menu as Solid component** — currently uses raw DOM manipulation.
-  Rewrite as a Solid component with portal for proper lifecycle management.
+- **Context menu as React component** — currently uses raw DOM manipulation.
+  Rewrite as a React component with portal for proper lifecycle management.
 
 ## Legacy Frontends (Lower Priority)
 
@@ -115,4 +115,4 @@ Audio plays server-side via rodio. The server exposes a REST + WebSocket API.
   silently `eprintln!`. Standardize on `Result`.
 
 - **Context menu cleanup** — the imperative `showContextMenu` in `util.ts`
-  creates DOM nodes outside Solid's control.
+  creates DOM nodes outside React's control.

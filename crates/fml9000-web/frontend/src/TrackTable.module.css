@@ -54,9 +54,13 @@
   background: var(--bg-hover);
 }
 
-.playing {
+.row[data-playing] {
   background: var(--bg-active);
   color: var(--accent);
+}
+
+.block {
+  content-visibility: auto;
 }
 
 .cell {

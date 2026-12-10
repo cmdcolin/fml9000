@@ -1,77 +1,68 @@
-import { createSignal, createEffect, Show } from "solid-js";
+import { useEffect, useRef } from "react";
+import { create } from "zustand";
 import styles from "./InputDialog.module.css";
 
-interface DialogRequest {
+interface DialogOptions {
   title: string;
   placeholder?: string;
   defaultValue?: string;
+}
+
+interface DialogRequest extends DialogOptions {
   resolve: (value: string | null) => void;
 }
 
-const [request, setRequest] = createSignal<DialogRequest | null>(null);
+const useDialog = create<{ request: DialogRequest | null }>(() => ({ request: null }));
 
-export function showInputDialog(opts: {
-  title: string;
-  placeholder?: string;
-  defaultValue?: string;
-}): Promise<string | null> {
-  return new Promise((resolve) => {
-    setRequest({ ...opts, resolve });
+export function showInputDialog(opts: DialogOptions) {
+  return new Promise<string | null>((resolve) => {
+    useDialog.setState({ request: { ...opts, resolve } });
   });
 }
 
 export function InputDialog() {
-  let dialogRef!: HTMLDialogElement;
-  let inputRef!: HTMLInputElement;
+  const request = useDialog((s) => s.request);
+  return request && <Modal request={request} />;
+}
+
+function Modal({ request }: { request: DialogRequest }) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    ref.current?.showModal();
+    ref.current?.querySelector("input")?.select();
+  }, []);
 
   function close(value: string | null) {
-    const r = request();
-    if (r) {
-      r.resolve(value);
-      setRequest(null);
-    }
-    dialogRef?.close();
+    request.resolve(value);
+    useDialog.setState({ request: null });
   }
-
-  function onSubmit(e: Event) {
-    e.preventDefault();
-    const val = inputRef.value.trim();
-    close(val || null);
-  }
-
-  createEffect(() => {
-    const r = request();
-    if (r && dialogRef && !dialogRef.open) {
-      dialogRef.showModal();
-      setTimeout(() => {
-        inputRef.value = r.defaultValue ?? "";
-        inputRef.focus();
-        inputRef.select();
-      }, 0);
-    }
-  });
 
   return (
-    <dialog ref={dialogRef} class={styles.dialog} onclose={() => close(null)}>
-      <Show when={request()}>
-        {(r) => (
-          <form onsubmit={onSubmit} class={styles.form}>
-            <h3 class={styles.title}>{r().title}</h3>
-            <input
-              ref={inputRef}
-              type="text"
-              class={styles.input}
-              placeholder={r().placeholder ?? ""}
-            />
-            <div class={styles.buttons}>
-              <button type="button" class={styles.cancelBtn} onclick={() => close(null)}>
-                Cancel
-              </button>
-              <button type="submit" class={styles.submitBtn}>OK</button>
-            </div>
-          </form>
-        )}
-      </Show>
+    <dialog ref={ref} className={styles.dialog} onClose={() => close(null)}>
+      <form
+        className={styles.form}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const value = new FormData(e.currentTarget).get("value");
+          close(typeof value === "string" && value.trim() ? value.trim() : null);
+        }}
+      >
+        <h3 className={styles.title}>{request.title}</h3>
+        <input
+          name="value"
+          type="text"
+          className={styles.input}
+          placeholder={request.placeholder}
+          defaultValue={request.defaultValue}
+        />
+        <div className={styles.buttons}>
+          <button type="button" className={styles.cancelBtn} onClick={() => close(null)}>
+            Cancel
+          </button>
+          <button type="submit" className={styles.submitBtn}>OK</button>
+        </div>
+      </form>
     </dialog>
   );
 }

@@ -28,8 +28,24 @@ export interface PlaybackState {
     duration_str: string;
   } | null;
   shuffle_enabled: boolean;
-  repeat_mode: string;
+  repeat_mode: RepeatMode;
   volume: number;
+  radio: Radio;
+}
+
+export type View = "radio" | "table" | "browse";
+
+export type RepeatMode = "off" | "all" | "one";
+
+export type Walls = "no" | "any" | "only";
+
+export interface Radio {
+  on: boolean;
+  walls: Walls;
+  digging: string | null;
+  filename: string | null;
+  is_wall: boolean | null;
+  kept: boolean;
 }
 
 export interface NavItem {

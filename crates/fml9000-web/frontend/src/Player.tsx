@@ -1,125 +1,107 @@
-import { createSignal, createMemo, onMount, onCleanup } from "solid-js";
-import { playbackState } from "./state";
+import { useEffect, useState } from "react";
+import { useStore } from "./state";
 import { post } from "./api";
-import { fmtDur } from "./util";
+import { cx, fmtDur } from "./util";
+import type { RepeatMode } from "./types";
 import styles from "./Player.module.css";
 
+const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: "all", all: "one", one: "off" };
+
+function togglePlay() {
+  const s = useStore.getState().playback;
+  if (s?.playing) {
+    void post("playback/pause");
+  } else if (s?.paused) {
+    void post("playback/resume");
+  }
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (!(e.target instanceof HTMLInputElement)) {
+    if (e.key === " ") {
+      e.preventDefault();
+      togglePlay();
+    } else if (e.key === "n") void post("playback/next");
+    else if (e.key === "p") void post("playback/prev");
+    else if (e.key === "s") void post("playback/stop");
+  }
+}
+
 export function Player() {
-  const [seeking, setSeeking] = createSignal(false);
-  const [volDragging, setVolDragging] = createSignal(false);
-  let seekRef!: HTMLInputElement;
+  const state = useStore((s) => s.playback);
+  const [seekDraft, setSeekDraft] = useState<number | null>(null);
 
-  function togglePlay() {
-    const s = playbackState();
-    if (!s) return;
-    if (s.playing) {
-      post("playback/pause");
-    } else if (s.paused) {
-      post("playback/resume");
+  useEffect(() => {
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const duration = state?.duration_secs ?? 0;
+  const position = state?.position_secs ?? 0;
+  const seekValue = seekDraft ?? (duration > 0 ? Math.round((position / duration) * 1000) : 0);
+  const repeat = state?.repeat_mode ?? "all";
+  const shuffle = state?.shuffle_enabled ?? false;
+  const track = state?.current_track;
+
+  function commitSeek() {
+    if (seekDraft !== null && duration > 0) {
+      void post("playback/seek", { position_secs: (seekDraft / 1000) * duration });
     }
+    setSeekDraft(null);
   }
-
-  function onSeekChange() {
-    setSeeking(false);
-    const s = playbackState();
-    if (s?.duration_secs) {
-      post("playback/seek", {
-        position_secs: (Number(seekRef.value) / 1000) * s.duration_secs,
-      });
-    }
-  }
-
-  function onKeyDown(e: KeyboardEvent) {
-    if ((e.target as HTMLElement).tagName === "INPUT") return;
-    if (e.key === " ") { e.preventDefault(); togglePlay(); }
-    else if (e.key === "n") post("playback/next");
-    else if (e.key === "p") post("playback/prev");
-    else if (e.key === "s") post("playback/stop");
-  }
-
-  onMount(() => document.addEventListener("keydown", onKeyDown));
-  onCleanup(() => document.removeEventListener("keydown", onKeyDown));
-
-  const seekValue = createMemo(() => {
-    if (seeking()) return Number(seekRef?.value ?? 0);
-    const s = playbackState();
-    if (s && s.duration_secs && s.duration_secs > 0) {
-      return Math.round((s.position_secs / s.duration_secs) * 1000);
-    }
-    return 0;
-  });
-
-  const volumeValue = createMemo(() => {
-    if (volDragging()) return -1;
-    return Math.round((playbackState()?.volume ?? 1) * 100);
-  });
-
-  const currentTime = createMemo(() =>
-    fmtDur(Math.floor(playbackState()?.position_secs ?? 0))
-  );
-  const totalTime = createMemo(() => {
-    const d = playbackState()?.duration_secs;
-    return d ? fmtDur(Math.floor(d)) : "0:00";
-  });
-  const npTitle = createMemo(() => playbackState()?.current_track?.title ?? "-");
-  const npArtist = createMemo(() => playbackState()?.current_track?.artist ?? "-");
-  const npAlbum = createMemo(() => playbackState()?.current_track?.album ?? "-");
-  const isPlaying = createMemo(() => playbackState()?.playing ?? false);
-  const shuffleActive = createMemo(() => playbackState()?.shuffle_enabled ?? false);
-  const repeatMode = createMemo(() => playbackState()?.repeat_mode ?? "all");
-  const repeatActive = createMemo(() => repeatMode() !== "off");
 
   return (
-    <header class={styles.header}>
-      <div class={styles.transport}>
-        <button onclick={() => post("playback/prev")} title="Previous">{"\u23EE"}</button>
-        <button onclick={togglePlay} title="Play/Pause">
-          {isPlaying() ? "\u23F8" : "\u25B6"}
+    <header className={styles.header}>
+      <div className={styles.transport}>
+        <button onClick={() => void post("playback/prev")} title="Previous">{"⏮"}</button>
+        <button onClick={togglePlay} title="Play/Pause">
+          {state?.playing ? "⏸" : "▶"}
         </button>
-        <button onclick={() => post("playback/stop")} title="Stop">{"\u23F9"}</button>
-        <button onclick={() => post("playback/next")} title="Next">{"\u23ED"}</button>
+        <button onClick={() => void post("playback/stop")} title="Stop">{"⏹"}</button>
+        <button onClick={() => void post("playback/next")} title="Next">{"⏭"}</button>
       </div>
-      <div class={styles.nowPlaying}>
-        <span class={styles.npTitle}>{npTitle()}</span>
-        <span class={styles.npDim}>{npArtist()}</span>
-        <span class={styles.npDim}>{npAlbum()}</span>
+      <div className={styles.nowPlaying}>
+        <span className={styles.npTitle}>{track?.title ?? "-"}</span>
+        <span className={styles.npDim}>{track?.artist ?? "-"}</span>
+        <span className={styles.npDim}>{track?.album ?? "-"}</span>
       </div>
-      <div class={styles.seekBar}>
-        <span class={styles.time}>{currentTime()}</span>
+      <div className={styles.seekBar}>
+        <span className={styles.time}>{fmtDur(Math.floor(position))}</span>
         <input
-          type="range" min="0" max="1000"
-          ref={seekRef}
-          value={seekValue()}
-          onmousedown={() => setSeeking(true)}
-          oninput={() => setSeeking(true)}
-          onchange={onSeekChange}
+          type="range"
+          min="0"
+          max="1000"
+          value={seekValue}
+          onChange={(e) => setSeekDraft(Number(e.currentTarget.value))}
+          onPointerUp={commitSeek}
+          onKeyUp={commitSeek}
         />
-        <span class={styles.time}>{totalTime()}</span>
+        <span className={styles.time}>{fmtDur(Math.floor(duration))}</span>
       </div>
-      <div class={styles.controlsRight}>
+      <div className={styles.controlsRight}>
         <button
-          classList={{ [styles.active!]: shuffleActive() }}
-          onclick={() => post("playback/shuffle", { enabled: !shuffleActive() })}
+          className={cx(shuffle && styles.active)}
+          onClick={() => void post("playback/shuffle", { enabled: !shuffle })}
           title="Shuffle"
-        >{"\uD83D\uDD00"}</button>
+        >
+          {"🔀"}
+        </button>
         <button
-          classList={{ [styles.active!]: repeatActive() }}
-          onclick={() => {
-            const modes = ["off", "all", "one"] as const;
-            const cur = modes.indexOf(repeatMode() as typeof modes[number]);
-            post("playback/repeat", { mode: modes[(cur + 1) % 3] });
-          }}
+          className={cx(repeat !== "off" && styles.active)}
+          onClick={() => void post("playback/repeat", { mode: NEXT_REPEAT[repeat] })}
           title="Repeat"
-        >{repeatMode() === "one" ? "\uD83D\uDD02" : "\uD83D\uDD01"}</button>
+        >
+          {repeat === "one" ? "🔂" : "🔁"}
+        </button>
         <input
-          type="range" class={styles.volume} min="0" max="100"
-          value={volumeValue() >= 0 ? volumeValue() : 100}
-          onmousedown={() => setVolDragging(true)}
-          oninput={(e) => {
-            setVolDragging(true);
-            post("playback/volume", { volume: Number(e.currentTarget.value) / 100 });
-          }}
-          onchange={() => setVolDragging(false)}
+          type="range"
+          className={styles.volume}
+          min="0"
+          max="100"
+          value={Math.round((state?.volume ?? 1) * 100)}
+          onChange={(e) =>
+            void post("playback/volume", { volume: Number(e.currentTarget.value) / 100 })
+          }
           title="Volume"
         />
       </div>
