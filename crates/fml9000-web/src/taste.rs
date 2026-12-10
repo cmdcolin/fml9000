@@ -13,6 +13,7 @@ pub enum Ending {
     Finished,
     Skipped,
     Stopped,
+    Sampled,
 }
 
 impl Ending {
@@ -21,6 +22,7 @@ impl Ending {
             Ending::Finished => "finished",
             Ending::Skipped => "skipped",
             Ending::Stopped => "stopped",
+            Ending::Sampled => "sampled",
         }
     }
 }
@@ -141,6 +143,7 @@ pub fn explain(
     match last_played {
         None if score.kept > 0 => format!("New to you, and you've kept {} by {who}", score.kept),
         None if score.heard_out > 0 => format!("New to you, from {who}, who you play to the end"),
+        None if score == Score::default() => format!("First time hearing {who}"),
         None => "Never on air before".to_string(),
         Some(_) if score.kept > 0 => format!("You've kept {} by {who}", score.kept),
         Some(then) if (now - then).num_days() > 180 => {
@@ -216,6 +219,16 @@ mod tests {
     }
 
     #[test]
+    fn a_sample_that_runs_out_says_nothing_but_a_kept_sample_counts() {
+        let ran_out = Taste::learn(&[listen("x", 0, 30.0, Ending::Sampled, false)], day(0));
+        assert_eq!(ran_out.artist("x").lean, 0.0);
+        assert!(!ran_out.benched_track("/x.mp3"));
+        let kept = Taste::learn(&[listen("y", 0, 12.0, Ending::Sampled, true)], day(0));
+        assert_eq!(kept.artist("y").kept, 1);
+        assert!(kept.artist("y").weight() > 1.0);
+    }
+
+    #[test]
     fn stopping_says_nothing_about_taste() {
         let taste = Taste::learn(&[listen("x", 0, 10.0, Ending::Stopped, false)], day(0));
         assert_eq!(taste.artist("x").lean, 0.0);
@@ -227,7 +240,12 @@ mod tests {
             kept: 2,
             ..Score::default()
         };
-        assert_eq!(explain("Foo", Score::default(), None, day(0)), "Never on air before");
+        let skipped = Score {
+            skipped_early: 1,
+            ..Score::default()
+        };
+        assert_eq!(explain("Foo", Score::default(), None, day(0)), "First time hearing Foo");
+        assert_eq!(explain("Foo", skipped, None, day(0)), "Never on air before");
         assert_eq!(explain("Foo", kept, Some(day(0)), day(1)), "You've kept 2 by Foo");
         assert_eq!(explain("Foo", Score::default(), Some(day(0)), day(400)), "Last heard 13 months ago");
     }

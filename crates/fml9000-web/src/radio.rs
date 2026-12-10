@@ -1,7 +1,7 @@
 use chrono::NaiveDateTime;
 use fml9000_core::{MediaItem, Track, YouTubeVideo};
 use rand::seq::IndexedRandom;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::path::Path;
 use std::sync::Arc;
@@ -13,6 +13,8 @@ const MIN_SECS: i32 = 40;
 const ATTEMPTS: usize = 40;
 const VIDEO_SHARE: f64 = 0.25;
 const OLD_FRIEND_DAYS: i64 = 90;
+const SAMPLE_AT: f64 = 0.35;
+pub const SAMPLE_SECS: f64 = 30.0;
 
 #[derive(Clone, Copy, Default, PartialEq, serde_derive::Serialize, serde_derive::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -30,6 +32,7 @@ pub enum Pool {
     New,
     Any,
     Old,
+    Keeps,
 }
 
 #[derive(Clone, serde_derive::Serialize)]
@@ -55,8 +58,40 @@ pub struct Radio {
     pub filename: Option<String>,
     pub video_id: Option<String>,
     pub is_wall: Option<bool>,
-    pub kept: bool,
     pub why: Option<String>,
+    pub sampling: bool,
+}
+
+#[derive(Default)]
+pub struct Keeps {
+    pub tracks: HashSet<String>,
+    pub videos: HashSet<i32>,
+}
+
+impl Keeps {
+    pub fn of(items: &[MediaItem]) -> Self {
+        let mut keeps = Keeps::default();
+        for item in items {
+            match item {
+                MediaItem::Track(track) => keeps.tracks.insert(track.filename.clone()),
+                MediaItem::Video(video) => keeps.videos.insert(video.id),
+            };
+        }
+        keeps
+    }
+
+    pub fn contains(&self, item: &MediaItem) -> bool {
+        match item {
+            MediaItem::Track(track) => self.tracks.contains(&track.filename),
+            MediaItem::Video(video) => self.videos.contains(&video.id),
+        }
+    }
+}
+
+pub fn sample_start(duration_secs: f64) -> f64 {
+    (duration_secs * SAMPLE_AT)
+        .min(duration_secs - SAMPLE_SECS)
+        .max(0.0)
 }
 
 pub struct Pick {
@@ -70,6 +105,7 @@ pub struct Tuning<'a> {
     pub digging: Option<&'a Dig>,
     pub cache: &'a WallCache,
     pub taste: &'a Taste,
+    pub keeps: &'a Keeps,
     pub now: NaiveDateTime,
 }
 
@@ -95,7 +131,7 @@ fn tiers<T: Heard>(pool: Pool, now: NaiveDateTime) -> Vec<Tier<T>> {
     let long_ago = now - chrono::Duration::days(OLD_FRIEND_DAYS);
     match pool {
         Pool::New => vec![Box::new(|t: &T| t.last_played().is_none())],
-        Pool::Any => Vec::new(),
+        Pool::Any | Pool::Keeps => Vec::new(),
         Pool::Old => vec![
             Box::new(move |t: &T| t.last_played().is_some_and(|p| p < long_ago)),
             Box::new(|t: &T| t.last_played().is_some()),
@@ -142,14 +178,19 @@ fn artist_of(track: &Track) -> &str {
 
 fn pick_track(tracks: &[Arc<Track>], artist: Option<&str>, tuning: &Tuning) -> Option<Pick> {
     let Tuning {
-        walls, cache, taste, ..
+        walls,
+        cache,
+        taste,
+        keeps,
+        ..
     } = *tuning;
     let eligible = tracks
         .iter()
         .filter(|t| match artist {
             Some(name) => t.artist.as_deref() == Some(name),
             None => {
-                t.duration_seconds.unwrap_or(0) >= MIN_SECS
+                (tuning.pool != Pool::Keeps || keeps.tracks.contains(&t.filename))
+                    && t.duration_seconds.unwrap_or(0) >= MIN_SECS
                     && !taste.benched_track(&t.filename)
                     && (walls != Walls::Only || cache.known(&t.filename) == Some(true))
             }
@@ -174,6 +215,7 @@ fn pick_track(tracks: &[Arc<Track>], artist: Option<&str>, tuning: &Tuning) -> O
         Pick {
             why: match artist {
                 Some(name) => format!("Digging deeper into {name}"),
+                None if tuning.pool == Pool::Keeps => "One of your keeps".to_string(),
                 None => explain(&who, taste.artist(&who), track.last_played, tuning.now),
             },
             item: MediaItem::Track(track),
@@ -194,7 +236,8 @@ fn pick_video(
         .filter(|v| match channel_id {
             Some(id) => v.channel_id == id,
             None => {
-                v.duration_seconds.is_none_or(|secs| secs >= MIN_SECS)
+                (tuning.pool != Pool::Keeps || tuning.keeps.videos.contains(&v.id))
+                    && v.duration_seconds.is_none_or(|secs| secs >= MIN_SECS)
                     && !taste.benched_video(v.id)
             }
         })
@@ -215,6 +258,7 @@ fn pick_video(
         Pick {
             why: match channel {
                 Some(name) => format!("Digging deeper into {name}"),
+                None if tuning.pool == Pool::Keeps => "One of your keeps".to_string(),
                 None => explain(who, taste.channel(video.channel_id), video.last_played, tuning.now),
             },
             item: MediaItem::Video(video),
@@ -238,5 +282,19 @@ pub fn pick(
         None if tuning.walls != Walls::Any => track(),
         None if rand::random_bool(VIDEO_SHARE) => video().or_else(track),
         None => track().or_else(video),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn samples_from_a_third_of_the_way_in_but_never_past_the_end() {
+        assert_eq!(sample_start(300.0), 105.0);
+        assert_eq!(sample_start(60.0), 21.0);
+        assert_eq!(sample_start(40.0), 10.0);
+        assert_eq!(sample_start(20.0), 0.0);
+        assert_eq!(sample_start(0.0), 0.0);
     }
 }

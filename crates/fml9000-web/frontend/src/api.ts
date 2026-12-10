@@ -1,4 +1,4 @@
-import { useStore } from "./state";
+import { notify, useStore } from "./state";
 import type { ItemKey, Source, TrackItem } from "./types";
 
 async function request(path: string, init?: RequestInit) {
@@ -61,4 +61,20 @@ export function itemKey(item: { f?: string | null; video_db_id?: number | null }
 
 export function playFrom(sources: Source[], track: TrackItem, index: number, order?: number[]) {
   return post("playback/play", { sources, order, index, key: itemKey(track) });
+}
+
+export async function keep(item: {
+  title?: string;
+  t?: string;
+  f?: string | null;
+  video_db_id?: number | null;
+}) {
+  if (await post("radio/keep", itemKey(item))) {
+    notify(`Kept “${item.title ?? item.t ?? "it"}”`);
+  }
+}
+
+export function keepNow() {
+  const now = useStore.getState().playback?.current_track;
+  return now && !now.kept ? keep(now) : Promise.resolve();
 }

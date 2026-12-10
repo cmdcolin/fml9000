@@ -84,8 +84,14 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
   come up more often, ones you skip in the first 30 seconds less, and a track
   skipped early sits out for 60 days. Old listens count for less (90-day
   half-life). Each pick says why it was chosen
-- Pool dial for radio: new to me (never played), anything, or old friends
-  (played before, not in the last 90 days)
+- Pool dial for radio: new to me (never played), anything, old friends
+  (played before, not in the last 90 days), or my keeps
+- "30s tastes" mode: the radio plays 30 seconds from a third of the way into
+  each pick and moves on, so you can skim the library. Keep what grabs you, or
+  Let it play (`l`) to hear the rest. A taste that runs out teaches the radio
+  nothing; a keep or an early skip does
+- Keep (`k`) works in every view, from the heart in the player bar or the track
+  list's context menu
 - Every play is logged in the `listens` table. The radio view shows this week's
   listening time, day streak, first listens and most played artists, and what
   was on air earlier; click an entry to hear it again
@@ -97,17 +103,20 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
   detected from the audio with `ffmpeg`, in the background, and cached in
   `~/.config/fml9000/walls.tsv`
 - Track list view with column sorting, search/filter
-- Album browse grid with cover art thumbnails and "show more" pagination
+- Album browse grid with cover art thumbnails and "show more" pagination; the
+  playing card is outlined, and an album's page has a Play album button
 - Sidebar with auto playlists, user playlists, YouTube channels
 - Multi-select mode (toggle with checkbox button) to merge multiple sources
 - Playback controls: play/pause/stop/next/prev, seek bar, volume slider
 - Shuffle and repeat mode toggles
-- Right-click context menus (add to queue, add to playlist)
+- Right-click context menus (add to queue, keep, add to playlist or a new one),
+  with a short notice confirming each
 - WebSocket real-time playback state updates (250ms)
 - Auto-advance to next track, play count tracking (50% threshold)
 - Album art extracted on startup (embedded tags, folder images, any jpg/png fallback)
 - YouTube video thumbnails from ytimg
-- Keyboard shortcuts (Space, n, p, s, k, d)
+- Keyboard shortcuts (Space, n, p, s, k, d, l)
+- The browser tab shows what is playing
 - Works on phones: compact layout, tap to play, installable to the home screen
 - URL query params for view state (`?view=browse&source=channel-name`)
 - Settings persistence (volume, shuffle, repeat saved to config.toml)
@@ -161,8 +170,9 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 | `n`     | Next track / radio skip   |
 | `p`     | Previous track            |
 | `s`     | Stop                      |
-| `k`     | Keep (radio)              |
+| `k`     | Keep what is playing      |
 | `d`     | Dig on this artist (radio)|
+| `l`     | Let a taste play (radio)  |
 
 On a phone, tap a row or card to play it. Add the page to your home screen to
 use it like an app.

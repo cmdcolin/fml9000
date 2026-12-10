@@ -43,6 +43,7 @@ export function App() {
             ))}
           </div>
           <ErrorBar />
+          <Notice />
           {view === "radio" ? (
             <Radio />
           ) : view === "table" ? (
@@ -53,6 +54,17 @@ export function App() {
         </div>
       </div>
     </>
+  );
+}
+
+function Notice() {
+  const notice = useStore((s) => s.notice);
+  return (
+    notice && (
+      <div key={notice.id} className={styles.notice} role="status">
+        {notice.text}
+      </div>
+    )
   );
 }
 

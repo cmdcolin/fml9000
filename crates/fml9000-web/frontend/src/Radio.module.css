@@ -73,7 +73,37 @@
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 8px;
+}
+
+.sample {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(320px, 80%);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-dim);
+}
+
+.sampleTrack {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.sampleFill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.actions button:disabled {
+  cursor: default;
 }
 
 .actions button,

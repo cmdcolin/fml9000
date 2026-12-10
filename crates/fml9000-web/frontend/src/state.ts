@@ -10,6 +10,7 @@ interface Store {
   youtubeRefreshCount: number;
   listenCount: number;
   error: string | null;
+  notice: { id: number; text: string } | null;
 }
 
 const params = new URLSearchParams(location.search);
@@ -24,7 +25,20 @@ export const useStore = create<Store>(() => ({
   youtubeRefreshCount: 0,
   listenCount: 0,
   error: null,
+  notice: null,
 }));
+
+const NOTICE_MS = 2500;
+
+export function notify(text: string) {
+  const id = Date.now();
+  useStore.setState({ notice: { id, text } });
+  setTimeout(() => {
+    if (useStore.getState().notice?.id === id) {
+      useStore.setState({ notice: null });
+    }
+  }, NOTICE_MS);
+}
 
 export function connectWebSocket() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";

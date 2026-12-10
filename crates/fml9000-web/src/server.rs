@@ -61,6 +61,8 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/radio/keep", post(radio::keep))
         .route("/radio/dig", post(radio::dig))
         .route("/radio/play", post(radio::play))
+        .route("/radio/sample", post(radio::sample))
+        .route("/radio/let_play", post(radio::let_play))
         .route("/shelf", get(shelf::list))
         .route("/shelf/clear", post(shelf::clear))
         .route("/albums", get(browse::get_albums))

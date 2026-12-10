@@ -37,6 +37,14 @@ export function videoThumbnailUrl(videoId: string) {
   return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 }
 
+export function coverUrl(item: { f?: string | null; video_id?: string | null }) {
+  return item.video_id
+    ? videoThumbnailUrl(item.video_id)
+    : item.f
+      ? thumbnailUrl(item.f)
+      : undefined;
+}
+
 export function updateUrlParams(updates: Record<string, string>) {
   const params = new URLSearchParams(location.search);
   for (const [k, v] of Object.entries(updates)) {

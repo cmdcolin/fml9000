@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "./state";
 import { get } from "./api";
-import { cx, fmtDur, fmtHours, thumbnailUrl, timeAgo, videoThumbnailUrl } from "./util";
+import { coverUrl, cx, fmtDur, fmtHours, timeAgo } from "./util";
 import type { LogData, LogEntry, Week } from "./types";
 import styles from "./OnAir.module.css";
 
@@ -13,9 +13,14 @@ function outcome(entry: LogEntry) {
     ? { label: "kept", className: styles.kept }
     : heardOut
       ? { label: "heard out", className: styles.heard }
-      : entry.ending === "skipped"
-        ? { label: `skipped at ${fmtDur(Math.floor(entry.heard_secs))}`, className: styles.skipped }
-        : { label: "stopped", className: styles.skipped };
+      : entry.ending === "sampled"
+        ? { label: "tasted", className: styles.skipped }
+        : entry.ending === "skipped"
+          ? {
+              label: `skipped at ${fmtDur(Math.floor(entry.heard_secs))}`,
+              className: styles.skipped,
+            }
+          : { label: "stopped", className: styles.skipped };
 }
 
 function listOf(names: string[], total: number) {
@@ -59,11 +64,7 @@ function WeekStrip({ week }: { week: Week }) {
 
 function Thumb({ entry }: { entry: LogEntry }) {
   const [failed, setFailed] = useState(false);
-  const src = entry.video_id
-    ? videoThumbnailUrl(entry.video_id)
-    : entry.f
-      ? thumbnailUrl(entry.f)
-      : undefined;
+  const src = coverUrl(entry);
   return src && !failed ? (
     <img className={styles.thumb} loading="lazy" src={src} onError={() => setFailed(true)} />
   ) : (

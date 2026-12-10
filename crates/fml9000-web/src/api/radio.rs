@@ -48,3 +48,20 @@ pub async fn dig(State(state): State<Arc<AppState>>) -> Reply {
     })
     .await
 }
+
+#[derive(serde_derive::Deserialize)]
+pub struct SampleRequest {
+    pub on: bool,
+}
+
+pub async fn sample(State(state): State<Arc<AppState>>, Json(req): Json<SampleRequest>) -> Reply {
+    act(state, move |s| s.radio_set_sampling(req.on)).await
+}
+
+pub async fn let_play(State(state): State<Arc<AppState>>) -> Reply {
+    act(state, |s| {
+        s.radio_let_play();
+        Ok(())
+    })
+    .await
+}

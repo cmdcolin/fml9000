@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "./state";
-import { post } from "./api";
-import { cx, fmtDur } from "./util";
+import { keepNow, post } from "./api";
+import { coverUrl, cx, fmtDur } from "./util";
 import type { RepeatMode } from "./types";
 import { Icon } from "./Icon";
 import styles from "./Player.module.css";
@@ -36,7 +36,17 @@ function onKeyDown(e: KeyboardEvent) {
     } else if (e.key === "n") void post("playback/next");
     else if (e.key === "p") void post("playback/prev");
     else if (e.key === "s") void post("playback/stop");
+    else if (e.key === "k") void keepNow();
   }
+}
+
+function Cover({ src }: { src: string | undefined }) {
+  const [failed, setFailed] = useState(false);
+  return src && !failed ? (
+    <img className={styles.cover} src={src} onError={() => setFailed(true)} />
+  ) : (
+    <div className={styles.cover}>{"♫"}</div>
+  );
 }
 
 export function Player() {
@@ -55,6 +65,12 @@ export function Player() {
   const repeat = state?.repeat_mode ?? "all";
   const shuffle = state?.shuffle_enabled ?? false;
   const track = state?.current_track;
+  const playing = state?.playing ?? false;
+  const tabTitle = track ? `${playing ? "▶ " : ""}${track.title} · ${track.artist}` : "fml9000";
+
+  useEffect(() => {
+    document.title = tabTitle;
+  }, [tabTitle]);
 
   function commitSeek() {
     if (seekDraft !== null && duration > 0) {
@@ -100,11 +116,24 @@ export function Player() {
           <Icon name={repeat === "one" ? "repeatOne" : "repeat"} />
         </button>
       </div>
-      <div className={styles.nowPlaying}>
-        <span className={styles.npTitle}>{track?.title ?? "-"}</span>
-        <span className={styles.npDim}>{track?.artist ?? "-"}</span>
-        <span className={styles.npDim}>{track?.album ?? "-"}</span>
-      </div>
+      {track ? (
+        <div className={styles.nowPlaying}>
+          <Cover key={coverUrl(track)} src={coverUrl(track)} />
+          <span className={styles.npTitle}>{track.title}</span>
+          <span className={styles.npDim}>{track.artist}</span>
+          {track.album && <span className={styles.npDim}>{track.album}</span>}
+          <button
+            className={cx(styles.keep, track.kept && styles.kept)}
+            onClick={() => void keepNow()}
+            disabled={track.kept}
+            title={track.kept ? "Kept" : "Keep (k)"}
+          >
+            <Icon name={track.kept ? "kept" : "keep"} />
+          </button>
+        </div>
+      ) : (
+        <div className={cx(styles.nowPlaying, styles.npDim)}>Nothing playing</div>
+      )}
       <div className={styles.seekBar}>
         <span className={styles.time}>{fmtDur(Math.floor(position))}</span>
         <input

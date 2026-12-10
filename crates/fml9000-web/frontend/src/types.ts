@@ -27,11 +27,14 @@ export interface PlaybackState {
     duration_str: string;
     f: string | null;
     video_db_id: number | null;
+    video_id: string | null;
+    kept: boolean;
   } | null;
   shuffle_enabled: boolean;
   repeat_mode: RepeatMode;
   volume: number;
   radio: Radio;
+  sample: { from_secs: number; to_secs: number } | null;
 }
 
 export type View = "radio" | "table" | "browse";
@@ -47,7 +50,7 @@ export type RepeatMode = "off" | "all" | "one";
 
 export type Walls = "no" | "any" | "only";
 
-export type Pool = "new" | "any" | "old";
+export type Pool = "new" | "any" | "old" | "keeps";
 
 export interface Radio {
   on: boolean;
@@ -58,8 +61,8 @@ export interface Radio {
   filename: string | null;
   video_id: string | null;
   is_wall: boolean | null;
-  kept: boolean;
   why: string | null;
+  sampling: boolean;
 }
 
 export interface LogEntry {
@@ -71,7 +74,7 @@ export interface LogEntry {
   started_at: string;
   heard_secs: number;
   duration_secs: number | null;
-  ending: "finished" | "skipped" | "stopped";
+  ending: "finished" | "skipped" | "stopped" | "sampled";
   kept: boolean;
   on_radio: boolean;
 }

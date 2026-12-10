@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { TrackItem, PlaylistInfo } from "./types";
-import { useStore } from "./state";
-import { post, get, itemKey, playFrom } from "./api";
+import { notify, useStore } from "./state";
+import { post, get, itemKey, keep, playFrom } from "./api";
+import { showInputDialog } from "./InputDialog";
 import { cx, showContextMenu, touchScreen } from "./util";
 import { COLUMNS, renderRows } from "./trackGrid";
 import styles from "./TrackTable.module.css";
@@ -43,25 +44,45 @@ function isCurrent(
   return file ? track.f === file : video != null && track.video_db_id === video;
 }
 
+async function addToPlaylist(playlist: { id: number; name: string }, track: TrackItem) {
+  if (await post(`playlists/${playlist.id}/items`, itemKey(track))) {
+    notify(`Added to ${playlist.name}`);
+  }
+}
+
+async function addToNewPlaylist(track: TrackItem) {
+  const name = await showInputDialog({ title: "New Playlist", placeholder: "Playlist name" });
+  if (name && (await post("playlists", { name }))) {
+    const created = (await get<PlaylistInfo[]>("playlists")).find((pl) => pl.name === name);
+    if (created) {
+      await addToPlaylist(created, track);
+    }
+  }
+}
+
 function trackContextMenu(e: MouseEvent, track: TrackItem) {
   e.preventDefault();
   showContextMenu(e, [
-    { label: "Add to Queue", action: () => void post("queue", itemKey(track)) },
+    {
+      label: "Add to Queue",
+      action: async () => {
+        if (await post("queue", itemKey(track))) {
+          notify(`Queued “${track.t ?? "track"}”`);
+        }
+      },
+    },
+    { label: "Keep", action: () => void keep(track) },
     {
       label: "Add to Playlist...",
       action: async () => {
         const playlists = await get<PlaylistInfo[]>("playlists");
-        if (playlists.length === 0) {
-          alert("No playlists yet.");
-        } else {
-          showContextMenu(
-            e,
-            playlists.map((pl) => ({
-              label: pl.name,
-              action: () => void post(`playlists/${pl.id}/items`, itemKey(track)),
-            })),
-          );
-        }
+        showContextMenu(e, [
+          ...playlists.map((pl) => ({
+            label: pl.name,
+            action: () => void addToPlaylist(pl, track),
+          })),
+          { label: "New playlist...", action: () => void addToNewPlaylist(track) },
+        ]);
       },
     },
   ]);

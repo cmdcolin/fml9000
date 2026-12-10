@@ -29,6 +29,31 @@
   padding: 8px 16px 16px;
 }
 
+.playAlbum {
+  margin-top: 12px;
+  padding: 6px 16px;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: none;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.playAlbum:hover {
+  background: var(--bg-hover);
+}
+
+.card.playing {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.detailRow.playing {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .card {
   background: var(--bg-surface);
   border-radius: 6px;

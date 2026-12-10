@@ -55,6 +55,39 @@
   color: var(--text-dim);
 }
 
+.nowPlaying .cover {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 4px;
+  object-fit: cover;
+  background: var(--bg-active);
+  color: var(--text-dim);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.keep {
+  flex: none;
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 4px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.keep:hover {
+  color: var(--danger);
+}
+
+.keep.kept {
+  color: var(--danger);
+  cursor: default;
+}
+
 .seekBar {
   display: flex;
   align-items: center;
