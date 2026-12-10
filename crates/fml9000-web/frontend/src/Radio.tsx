@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useStore } from "./state";
 import { get } from "./api";
-import { cx, thumbnailUrl } from "./util";
+import { cx, thumbnailUrl, videoThumbnailUrl } from "./util";
 import type { PlaybackState, Walls } from "./types";
 import styles from "./Radio.module.css";
 
@@ -15,22 +15,19 @@ export function Radio() {
   const radio = useStore((s) => s.playback?.radio);
   const track = useStore((s) => s.playback?.current_track);
   const [error, setError] = useState<string | null>(null);
-  const [tuning, setTuning] = useState(false);
 
   async function send(action: "next" | "keep" | "dig" | "walls", body?: { walls: Walls }) {
-    setTuning(true);
     const resp = await fetch(`/api/radio/${action}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     setError(resp.ok ? null : await resp.text());
-    setTuning(false);
   }
 
   useEffect(() => {
     void get("playback/state").then((s: PlaybackState) => {
-      if (!s.current_track) {
+      if (!s.current_track && !s.radio.tuning) {
         void send("next");
       }
     });
@@ -47,24 +44,31 @@ export function Radio() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const filename = radio?.on ? radio.filename : null;
+  const art = !radio?.on
+    ? null
+    : radio.video_id
+      ? videoThumbnailUrl(radio.video_id)
+      : radio.filename
+        ? thumbnailUrl(radio.filename)
+        : null;
 
   return (
     <div className={styles.radio}>
-      {filename && track ? (
+      {art && track ? (
         <>
-          <Art key={filename} filename={filename} />
+          <Art key={art} src={art} />
           <div className={styles.title}>{track.title}</div>
           <div className={styles.artist}>
-            {track.artist} · {track.album}
+            {[track.artist, track.album].filter(Boolean).join(" · ")}
           </div>
           <div className={styles.tags}>
             {radio?.is_wall && <span className={styles.tag}>wall</span>}
-            {radio?.digging && <span className={styles.tag}>digging {radio.digging}</span>}
+            {radio?.video_id && <span className={styles.tag}>youtube</span>}
+            {radio?.digging && <span className={styles.tag}>digging {radio.digging.name}</span>}
           </div>
           <div className={styles.actions}>
             <button onClick={() => void send("next")}>
-              Skip <kbd>n</kbd>
+              {radio?.tuning ? "Tuning..." : "Skip"} <kbd>n</kbd>
             </button>
             <button className={cx(radio?.kept && styles.on)} onClick={() => void send("keep")}>
               {radio?.kept ? "Kept" : "Keep"} <kbd>k</kbd>
@@ -76,7 +80,9 @@ export function Radio() {
         </>
       ) : (
         <div className={styles.actions}>
-          <button onClick={() => void send("next")}>{tuning ? "Tuning..." : "Tune in"}</button>
+          <button onClick={() => void send("next")}>
+            {radio?.tuning ? "Tuning..." : "Tune in"}
+          </button>
         </div>
       )}
       <div className={styles.walls}>
@@ -95,11 +101,11 @@ export function Radio() {
   );
 }
 
-function Art({ filename }: { filename: string }) {
+function Art({ src }: { src: string }) {
   const [failed, setFailed] = useState(false);
   return failed ? (
     <div className={styles.art}>{"♫"}</div>
   ) : (
-    <img className={styles.art} src={thumbnailUrl(filename)} onError={() => setFailed(true)} />
+    <img className={styles.art} src={src} onError={() => setFailed(true)} />
   );
 }

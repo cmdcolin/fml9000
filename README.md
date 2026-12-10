@@ -78,7 +78,9 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
 **Features**:
 - Radio mode (the default view): plays something you haven't heard, with Skip
   (`n`), Keep (`k`, saves to the "radio keeps" playlist) and Dig (`d`, more from
-  this artist)
+  this artist or channel). With the walls dial on "Anything", about one pick in
+  four is from your YouTube channels
+- YouTube audio streams through `yt-dlp` and `ffmpeg`
 - Walls dial for radio: no walls, anything, or only walls. Harsh noise wall is
   detected from the audio with `ffmpeg`, in the background, and cached in
   `~/.config/fml9000/walls.tsv`

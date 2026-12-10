@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { AlbumItem, TrackItem } from "./types";
 import { useStore } from "./state";
 import { get, post } from "./api";
-import { fmtDur, thumbnailUrl } from "./util";
+import { fmtDur, thumbnailUrl, videoThumbnailUrl } from "./util";
 import styles from "./Browse.module.css";
 
 const PAGE_SIZE = 200;
@@ -15,7 +15,7 @@ interface AlbumDetail {
 
 function cardImgSrc(item: TrackItem) {
   return item.video_id
-    ? `https://i.ytimg.com/vi/${item.video_id}/mqdefault.jpg`
+    ? videoThumbnailUrl(item.video_id)
     : item.f
       ? thumbnailUrl(item.f)
       : undefined;

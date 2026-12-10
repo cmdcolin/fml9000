@@ -13,6 +13,10 @@ export function thumbnailUrl(filename: string) {
   return `/api/thumbnails?key=${encodeURIComponent(filename)}`;
 }
 
+export function videoThumbnailUrl(videoId: string) {
+  return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+}
+
 export function updateUrlParams(updates: Record<string, string>) {
   const params = new URLSearchParams(location.search);
   for (const [k, v] of Object.entries(updates)) {

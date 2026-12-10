@@ -41,9 +41,11 @@ export type Walls = "no" | "any" | "only";
 
 export interface Radio {
   on: boolean;
+  tuning: boolean;
   walls: Walls;
-  digging: string | null;
+  digging: { name: string } | null;
   filename: string | null;
+  video_id: string | null;
   is_wall: boolean | null;
   kept: boolean;
 }

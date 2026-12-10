@@ -2,6 +2,7 @@ mod api;
 mod radio;
 mod server;
 mod state;
+mod stream;
 mod wall;
 mod ws;
 
@@ -184,7 +185,8 @@ async fn main() {
         let mut interval = tokio::time::interval(std::time::Duration::from_millis(250));
         loop {
             interval.tick().await;
-            tick_state.tick();
+            let state = tick_state.clone();
+            tokio::task::spawn_blocking(move || state.tick());
             tick_state.broadcast_state();
         }
     });
