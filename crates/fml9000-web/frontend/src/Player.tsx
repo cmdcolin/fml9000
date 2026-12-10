@@ -3,6 +3,7 @@ import { useStore } from "./state";
 import { post } from "./api";
 import { cx, fmtDur } from "./util";
 import type { RepeatMode } from "./types";
+import { Icon } from "./Icon";
 import styles from "./Player.module.css";
 
 const NEXT_REPEAT: Record<RepeatMode, RepeatMode> = { off: "all", all: "one", one: "off" };
@@ -54,16 +55,30 @@ export function Player() {
     <header className={styles.header}>
       <div className={styles.transport}>
         <button onClick={() => void post("playback/prev")} title="Previous">
-          {"⏮"}
+          <Icon name="prev" />
         </button>
         <button onClick={togglePlay} title="Play/Pause">
-          {state?.playing ? "⏸" : "▶"}
+          <Icon name={state?.playing ? "pause" : "play"} />
         </button>
         <button onClick={() => void post("playback/stop")} title="Stop">
-          {"⏹"}
+          <Icon name="stop" />
         </button>
         <button onClick={() => void post("playback/next")} title="Next">
-          {"⏭"}
+          <Icon name="next" />
+        </button>
+        <button
+          className={cx(shuffle && styles.active)}
+          onClick={() => void post("playback/shuffle", { enabled: !shuffle })}
+          title="Shuffle"
+        >
+          <Icon name="shuffle" />
+        </button>
+        <button
+          className={cx(repeat !== "off" && styles.active)}
+          onClick={() => void post("playback/repeat", { mode: NEXT_REPEAT[repeat] })}
+          title="Repeat"
+        >
+          <Icon name={repeat === "one" ? "repeatOne" : "repeat"} />
         </button>
       </div>
       <div className={styles.nowPlaying}>
@@ -85,20 +100,6 @@ export function Player() {
         <span className={styles.time}>{fmtDur(Math.floor(duration))}</span>
       </div>
       <div className={styles.controlsRight}>
-        <button
-          className={cx(shuffle && styles.active)}
-          onClick={() => void post("playback/shuffle", { enabled: !shuffle })}
-          title="Shuffle"
-        >
-          {"🔀"}
-        </button>
-        <button
-          className={cx(repeat !== "off" && styles.active)}
-          onClick={() => void post("playback/repeat", { mode: NEXT_REPEAT[repeat] })}
-          title="Repeat"
-        >
-          {repeat === "one" ? "🔂" : "🔁"}
-        </button>
         <input
           type="range"
           className={styles.volume}

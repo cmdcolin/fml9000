@@ -1,4 +1,5 @@
 /target
+.claude
 *.sqlite3
 *.db
 *.db-journal

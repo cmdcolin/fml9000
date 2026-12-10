@@ -74,21 +74,8 @@
   gap: 8px;
 }
 
-.controlsRight button {
-  background: none;
-  border: none;
-  color: var(--text-dim);
-  cursor: pointer;
-  font-size: 16px;
-  padding: 4px;
-  border-radius: 4px;
-}
-
-.controlsRight button:hover {
-  color: var(--text);
-}
-
-.active.active {
+.transport button.active {
+  border-color: var(--accent);
   color: var(--accent);
 }
 
