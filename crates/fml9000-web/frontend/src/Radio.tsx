@@ -3,6 +3,7 @@ import { useStore } from "./state";
 import { get } from "./api";
 import { cx, thumbnailUrl, videoThumbnailUrl } from "./util";
 import type { PlaybackState, Walls } from "./types";
+import { Shelf } from "./Shelf";
 import styles from "./Radio.module.css";
 
 const WALL_CHOICES: { walls: Walls; label: string }[] = [
@@ -16,7 +17,10 @@ export function Radio() {
   const track = useStore((s) => s.playback?.current_track);
   const [error, setError] = useState<string | null>(null);
 
-  async function send(action: "next" | "keep" | "dig" | "walls", body?: { walls: Walls }) {
+  async function send(
+    action: "next" | "keep" | "dig" | "walls" | "play",
+    body?: { walls: Walls } | { id: number },
+  ) {
     const resp = await fetch(`/api/radio/${action}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -100,6 +104,7 @@ export function Radio() {
         ))}
       </div>
       {error && <div className={styles.error}>{error}</div>}
+      <Shelf onPlay={(id) => void send("play", { id })} />
     </div>
   );
 }

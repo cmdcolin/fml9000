@@ -81,6 +81,9 @@ The track list is plain DOM (`trackGrid.ts`). Every row is in the page, and
   this artist or channel). With the walls dial on "Anything", about one pick in
   four is from your YouTube channels
 - YouTube audio streams through `yt-dlp` and `ffmpeg`
+- A "new tapes" shelf under the radio: unplayed videos your channels published
+  in the last 60 days. Playing one takes it off, and "Done with these" clears the
+  rest
 - Walls dial for radio: no walls, anything, or only walls. Harsh noise wall is
   detected from the audio with `ffmpeg`, in the background, and cached in
   `~/.config/fml9000/walls.tsv`

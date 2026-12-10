@@ -4,7 +4,8 @@ use std::sync::Arc;
 use tower_http::services::ServeDir;
 
 use crate::api::{
-    browse, playback, playlists, queue, radio, sidebar, sources, thumbnails, tracks, youtube,
+    browse, playback, playlists, queue, radio, shelf, sidebar, sources, thumbnails, tracks,
+    youtube,
 };
 use crate::state::AppState;
 use crate::ws;
@@ -33,6 +34,9 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/radio/walls", post(radio::walls))
         .route("/radio/keep", post(radio::keep))
         .route("/radio/dig", post(radio::dig))
+        .route("/radio/play", post(radio::play))
+        .route("/shelf", get(shelf::list))
+        .route("/shelf/clear", post(shelf::clear))
         // Browse (albums)
         .route("/albums", get(browse::get_albums))
         .route("/albums/{artist}/{album}", get(browse::get_album_tracks))

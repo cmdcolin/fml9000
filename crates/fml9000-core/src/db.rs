@@ -348,7 +348,18 @@ pub fn mark_as_played(item: &MediaItem) {
         eprintln!("Warning: Failed to mark track as played: {e}");
       }
     }
-    MediaItem::Video(_) => {}
+    MediaItem::Video(v) => {
+      use crate::schema::youtube_videos::dsl;
+      if let Err(e) = with_db(|conn| {
+        diesel::update(dsl::youtube_videos.filter(dsl::id.eq(v.id)))
+          .set(dsl::last_played.eq(diesel::dsl::now))
+          .execute(conn)
+          .map_err(|e| e.to_string())?;
+        Ok(())
+      }) {
+        eprintln!("Warning: Failed to mark video as played: {e}");
+      }
+    }
   }
 }
 

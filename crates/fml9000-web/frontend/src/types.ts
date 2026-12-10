@@ -35,6 +35,13 @@ export interface PlaybackState {
 
 export type View = "radio" | "table" | "browse";
 
+export interface Tape {
+  id: number;
+  video_id: string;
+  title: string;
+  channel: string;
+}
+
 export type RepeatMode = "off" | "all" | "one";
 
 export type Walls = "no" | "any" | "only";

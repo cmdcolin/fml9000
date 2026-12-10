@@ -29,6 +29,15 @@ pub async fn next(State(state): State<Arc<AppState>>) -> Reply {
 }
 
 #[derive(serde_derive::Deserialize)]
+pub struct PlayRequest {
+    pub id: i32,
+}
+
+pub async fn play(State(state): State<Arc<AppState>>, Json(req): Json<PlayRequest>) -> Reply {
+    run(state, move |s| s.radio_play_video(req.id)).await
+}
+
+#[derive(serde_derive::Deserialize)]
 pub struct WallsRequest {
     pub walls: Walls,
 }

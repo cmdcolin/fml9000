@@ -1,6 +1,7 @@
 mod api;
 mod radio;
 mod server;
+mod shelf;
 mod state;
 mod stream;
 mod wall;
@@ -170,8 +171,7 @@ async fn main() {
     // Background YouTube channel refresh (every 6 hours, with polite delays)
     let refresh_state = state.clone();
     tokio::spawn(async move {
-        // Wait 2 minutes after startup before first check
-        tokio::time::sleep(std::time::Duration::from_secs(120)).await;
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
         loop {
             let rs = refresh_state.clone();
             tokio::task::spawn_blocking(move || refresh_youtube_channels(&rs)).await.ok();

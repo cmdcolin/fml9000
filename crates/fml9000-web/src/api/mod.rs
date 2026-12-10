@@ -3,6 +3,7 @@ pub mod playback;
 pub mod playlists;
 pub mod queue;
 pub mod radio;
+pub mod shelf;
 pub mod sidebar;
 pub mod sources;
 pub mod thumbnails;

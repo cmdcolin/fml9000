@@ -299,9 +299,24 @@ impl AppState {
     }
 
     pub fn radio_next(&self) -> Result<(), String> {
+        self.while_tuning(Self::tune)
+    }
+
+    pub fn radio_play_video(&self, id: i32) -> Result<(), String> {
+        self.while_tuning(|state| {
+            let item = MediaItem::Video(load_video_by_id(id).ok_or("No such video")?);
+            state.radio.lock().unwrap().digging = None;
+            if state.play_item(&item)? {
+                state.go_on_air(&item);
+            }
+            Ok(())
+        })
+    }
+
+    fn while_tuning(&self, action: impl FnOnce(&Self) -> Result<(), String>) -> Result<(), String> {
         let _picking = self.picking.lock().unwrap();
         self.radio.lock().unwrap().tuning = true;
-        let result = self.tune();
+        let result = action(self);
         self.radio.lock().unwrap().tuning = false;
         result
     }
@@ -329,20 +344,24 @@ impl AppState {
         })?;
 
         if let Some(item) = played {
-            let is_wall = item.as_track().and_then(|t| {
-                self.walls
-                    .check(&t.filename, t.duration_seconds.unwrap_or(0))
-            });
-            let kept = keeps_id().is_some_and(|id| is_in_playlist(id, &item));
-            *self.current_index.write().unwrap() = None;
-            let mut radio = self.radio.lock().unwrap();
-            radio.on = true;
-            radio.filename = item.track_filename().map(str::to_string);
-            radio.video_id = item.youtube_video_id().map(str::to_string);
-            radio.is_wall = is_wall;
-            radio.kept = kept;
+            self.go_on_air(&item);
         }
         Ok(())
+    }
+
+    fn go_on_air(&self, item: &MediaItem) {
+        let is_wall = item.as_track().and_then(|t| {
+            self.walls
+                .check(&t.filename, t.duration_seconds.unwrap_or(0))
+        });
+        let kept = keeps_id().is_some_and(|id| is_in_playlist(id, item));
+        *self.current_index.write().unwrap() = None;
+        let mut radio = self.radio.lock().unwrap();
+        radio.on = true;
+        radio.filename = item.track_filename().map(str::to_string);
+        radio.video_id = item.youtube_video_id().map(str::to_string);
+        radio.is_wall = is_wall;
+        radio.kept = kept;
     }
 
     pub fn radio_set_walls(&self, walls: Walls) -> Result<(), String> {
