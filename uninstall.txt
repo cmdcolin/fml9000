@@ -1,0 +1,4 @@
+Stop fml9000 from starting at login and opening with Firefox Nightly:
+
+systemctl --user disable --now fml9000-web
+rm ~/.config/systemd/user/fml9000-web.service ~/.local/bin/fml9000-firefox ~/.local/share/applications/firefox-nightly.desktop
