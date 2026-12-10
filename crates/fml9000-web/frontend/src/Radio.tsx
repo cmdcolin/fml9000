@@ -60,12 +60,10 @@ export function Radio() {
     <div className={styles.radio}>
       {art && track ? (
         <>
-          <Art key={art} src={art} />
+          <Art key={art} src={art} video={radio?.video_id != null} />
           <div className={styles.title}>{track.title}</div>
-          <div className={styles.artist}>
-            {[track.artist, track.album].filter(Boolean).join(" · ")}
-          </div>
-          <div className={styles.tags}>
+          <div className={styles.meta}>
+            <span>{[track.artist, track.album].filter(Boolean).join(" · ")}</span>
             {radio?.is_wall && <span className={styles.tag}>wall</span>}
             {radio?.video_id && <span className={styles.tag}>youtube</span>}
             {radio?.digging && <span className={styles.tag}>digging {radio.digging.name}</span>}
@@ -109,11 +107,15 @@ export function Radio() {
   );
 }
 
-function Art({ src }: { src: string }) {
+function Art({ src, video }: { src: string; video: boolean }) {
   const [failed, setFailed] = useState(false);
   return failed ? (
     <div className={styles.art}>{"♫"}</div>
   ) : (
-    <img className={styles.art} src={src} onError={() => setFailed(true)} />
+    <img
+      className={cx(styles.art, video && styles.video)}
+      src={src}
+      onError={() => setFailed(true)}
+    />
   );
 }

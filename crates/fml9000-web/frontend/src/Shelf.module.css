@@ -44,6 +44,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+  justify-content: flex-start;
   gap: 3px;
   background: none;
   border: none;
@@ -66,12 +67,18 @@
 
 .name,
 .channel {
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
   font-size: 12px;
 }
 
+.name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
 .channel {
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-dim);
 }

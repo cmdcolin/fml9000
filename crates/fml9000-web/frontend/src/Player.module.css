@@ -35,7 +35,15 @@
   display: flex;
   gap: 8px;
   align-items: center;
-  min-width: 200px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  white-space: nowrap;
+}
+
+.nowPlaying span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .npTitle {
