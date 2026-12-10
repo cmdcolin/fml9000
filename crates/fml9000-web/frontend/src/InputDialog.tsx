@@ -60,7 +60,9 @@ function Modal({ request }: { request: DialogRequest }) {
           <button type="button" className={styles.cancelBtn} onClick={() => close(null)}>
             Cancel
           </button>
-          <button type="submit" className={styles.submitBtn}>OK</button>
+          <button type="submit" className={styles.submitBtn}>
+            OK
+          </button>
         </div>
       </form>
     </dialog>

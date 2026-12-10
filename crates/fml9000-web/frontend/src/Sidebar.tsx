@@ -89,7 +89,10 @@ export function Sidebar() {
             items={data.user_playlists}
             {...sectionProps}
             onAdd={async () => {
-              const name = await showInputDialog({ title: "New Playlist", placeholder: "Playlist name" });
+              const name = await showInputDialog({
+                title: "New Playlist",
+                placeholder: "Playlist name",
+              });
               if (name) {
                 await post("playlists", { name });
                 await refetch();
@@ -100,7 +103,11 @@ export function Sidebar() {
                 {
                   label: "Rename",
                   action: async () => {
-                    const name = await showInputDialog({ title: "Rename Playlist", placeholder: "New name", defaultValue: item.label });
+                    const name = await showInputDialog({
+                      title: "Rename Playlist",
+                      placeholder: "New name",
+                      defaultValue: item.label,
+                    });
                     if (name && item.db_id != null) {
                       await put(`playlists/${item.db_id}`, { name });
                       await refetch();
@@ -125,7 +132,10 @@ export function Sidebar() {
             items={data.youtube_channels}
             {...sectionProps}
             onAdd={async () => {
-              const url = await showInputDialog({ title: "Add YouTube Channel", placeholder: "URL or @handle" });
+              const url = await showInputDialog({
+                title: "Add YouTube Channel",
+                placeholder: "URL or @handle",
+              });
               if (url) {
                 await post("youtube/channels", { url });
                 await refetch();
@@ -165,13 +175,24 @@ interface SectionProps {
   onContext?: (e: MouseEvent, item: NavItem) => void;
 }
 
-function Section({ title, items, multiSelect, selected, onSelect, onToggle, onAdd, onContext }: SectionProps) {
+function Section({
+  title,
+  items,
+  multiSelect,
+  selected,
+  onSelect,
+  onToggle,
+  onAdd,
+  onContext,
+}: SectionProps) {
   return (
     <div className={styles.section}>
       <div className={styles.sectionHeader}>
         {title}
         {onAdd && (
-          <button className={styles.addBtn} onClick={onAdd}>+</button>
+          <button className={styles.addBtn} onClick={onAdd}>
+            +
+          </button>
         )}
       </div>
       {items.map((item) => {
@@ -199,7 +220,12 @@ function Section({ title, items, multiSelect, selected, onSelect, onToggle, onAd
             {content}
           </label>
         ) : (
-          <div key={item.id} className={className} onClick={() => onSelect(item)} onContextMenu={onContextMenu}>
+          <div
+            key={item.id}
+            className={className}
+            onClick={() => onSelect(item)}
+            onContextMenu={onContextMenu}
+          >
             {content}
           </div>
         );

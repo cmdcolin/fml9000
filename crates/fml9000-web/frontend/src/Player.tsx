@@ -53,12 +53,18 @@ export function Player() {
   return (
     <header className={styles.header}>
       <div className={styles.transport}>
-        <button onClick={() => void post("playback/prev")} title="Previous">{"⏮"}</button>
+        <button onClick={() => void post("playback/prev")} title="Previous">
+          {"⏮"}
+        </button>
         <button onClick={togglePlay} title="Play/Pause">
           {state?.playing ? "⏸" : "▶"}
         </button>
-        <button onClick={() => void post("playback/stop")} title="Stop">{"⏹"}</button>
-        <button onClick={() => void post("playback/next")} title="Next">{"⏭"}</button>
+        <button onClick={() => void post("playback/stop")} title="Stop">
+          {"⏹"}
+        </button>
+        <button onClick={() => void post("playback/next")} title="Next">
+          {"⏭"}
+        </button>
       </div>
       <div className={styles.nowPlaying}>
         <span className={styles.npTitle}>{track?.title ?? "-"}</span>

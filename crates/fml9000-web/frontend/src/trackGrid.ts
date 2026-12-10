@@ -48,7 +48,10 @@ export function renderRows(body: HTMLElement, tracks: TrackItem[], order: number
     const indices = order.slice(start, start + ROWS_PER_BLOCK);
     const block = document.createElement("div");
     block.className = styles.block ?? "";
-    block.style.setProperty("contain-intrinsic-block-size", `auto ${indices.length * ROW_HEIGHT}px`);
+    block.style.setProperty(
+      "contain-intrinsic-block-size",
+      `auto ${indices.length * ROW_HEIGHT}px`,
+    );
     for (const index of indices) {
       const track = tracks[index];
       if (track) {

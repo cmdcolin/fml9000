@@ -49,19 +49,19 @@ export function Browse() {
 
   const q = query.toLowerCase();
   const filteredAlbums = albums.filter(
-    (a) => a.album.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q)
+    (a) => a.album.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q),
   );
   const filteredItems = tracks
     .map((item, index) => ({ item, index }))
     .filter(
       ({ item }) =>
-        !q || [item.t, item.ar, item.al].some((field) => field?.toLowerCase().includes(q))
+        !q || [item.t, item.ar, item.al].some((field) => field?.toLowerCase().includes(q)),
     );
   const totalCount = isAlbumView ? filteredAlbums.length : filteredItems.length;
 
   async function openAlbum(album: AlbumItem) {
     const list: TrackItem[] = await get(
-      `albums/${encodeURIComponent(album.artist)}/${encodeURIComponent(album.album)}`
+      `albums/${encodeURIComponent(album.artist)}/${encodeURIComponent(album.album)}`,
     );
     useStore.setState({ tracks: list });
     setDetail({ album, tracks: list });
@@ -71,16 +71,25 @@ export function Browse() {
     <div className={styles.container}>
       {detail ? (
         <div className={styles.detail}>
-          <button className={styles.backBtn} onClick={() => setDetail(null)}>&larr; Back</button>
+          <button className={styles.backBtn} onClick={() => setDetail(null)}>
+            &larr; Back
+          </button>
           <div className={styles.detailHeader}>
-            <img className={styles.detailArt} src={thumbnailUrl(detail.album.representative_filename)} />
+            <img
+              className={styles.detailArt}
+              src={thumbnailUrl(detail.album.representative_filename)}
+            />
             <div>
               <div className={styles.detailTitle}>{detail.album.album}</div>
               <div className={styles.detailArtist}>{detail.album.artist}</div>
             </div>
           </div>
           {detail.tracks.map((t, i) => (
-            <div key={t.f ?? i} className={styles.detailRow} onDoubleClick={() => void post("playback/play", { index: i })}>
+            <div
+              key={t.f ?? i}
+              className={styles.detailRow}
+              onDoubleClick={() => void post("playback/play", { index: i })}
+            >
               <span className={styles.detailNum}>{t.tr ?? i + 1}</span>
               <span>{t.t}</span>
               <span className={styles.detailDur}>{fmtDur(t.d)}</span>
@@ -101,30 +110,37 @@ export function Browse() {
           />
           <div className={styles.grid}>
             {isAlbumView
-              ? filteredAlbums.slice(0, visibleCount).map((album) => (
-                  <BrowseCard
-                    key={album.representative_filename}
-                    imgSrc={thumbnailUrl(album.representative_filename)}
-                    title={album.album}
-                    subtitle={album.artist}
-                    tooltip={`${album.album}\n${album.artist}`}
-                    onClick={() => void openAlbum(album)}
-                  />
-                ))
-              : filteredItems.slice(0, visibleCount).map(({ item, index }) => (
-                  <BrowseCard
-                    key={index}
-                    imgSrc={cardImgSrc(item)}
-                    title={item.t ?? "Unknown"}
-                    subtitle={item.ar ?? ""}
-                    tooltip={itemTooltip(item)}
-                    onDoubleClick={() => void post("playback/play", { index })}
-                  />
-                ))}
+              ? filteredAlbums
+                  .slice(0, visibleCount)
+                  .map((album) => (
+                    <BrowseCard
+                      key={album.representative_filename}
+                      imgSrc={thumbnailUrl(album.representative_filename)}
+                      title={album.album}
+                      subtitle={album.artist}
+                      tooltip={`${album.album}\n${album.artist}`}
+                      onClick={() => void openAlbum(album)}
+                    />
+                  ))
+              : filteredItems
+                  .slice(0, visibleCount)
+                  .map(({ item, index }) => (
+                    <BrowseCard
+                      key={index}
+                      imgSrc={cardImgSrc(item)}
+                      title={item.t ?? "Unknown"}
+                      subtitle={item.ar ?? ""}
+                      tooltip={itemTooltip(item)}
+                      onDoubleClick={() => void post("playback/play", { index })}
+                    />
+                  ))}
           </div>
           {visibleCount < totalCount && (
             <div className={styles.showMore}>
-              <button className={styles.showMoreBtn} onClick={() => setVisibleCount(visibleCount + PAGE_SIZE)}>
+              <button
+                className={styles.showMoreBtn}
+                onClick={() => setVisibleCount(visibleCount + PAGE_SIZE)}
+              >
                 Show more ({totalCount - visibleCount} remaining)
               </button>
             </div>
@@ -135,7 +151,14 @@ export function Browse() {
   );
 }
 
-function BrowseCard({ imgSrc, title, subtitle, tooltip, onClick, onDoubleClick }: {
+function BrowseCard({
+  imgSrc,
+  title,
+  subtitle,
+  tooltip,
+  onClick,
+  onDoubleClick,
+}: {
   imgSrc?: string;
   title: string;
   subtitle: string;
@@ -148,7 +171,12 @@ function BrowseCard({ imgSrc, title, subtitle, tooltip, onClick, onDoubleClick }
     <div className={styles.card} onClick={onClick} onDoubleClick={onDoubleClick} title={tooltip}>
       <div className={styles.imgWrap}>
         {imgSrc && !failed ? (
-          <img className={styles.cardImg} loading="lazy" src={imgSrc} onError={() => setFailed(true)} />
+          <img
+            className={styles.cardImg}
+            loading="lazy"
+            src={imgSrc}
+            onError={() => setFailed(true)}
+          />
         ) : (
           <div className={styles.placeholder}>{"♫"}</div>
         )}

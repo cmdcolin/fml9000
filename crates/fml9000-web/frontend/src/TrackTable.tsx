@@ -18,7 +18,8 @@ function visibleOrder(tracks: TrackItem[], query: string, sort: Sort | null) {
   const found = tracks
     .map((track, index) => ({ track, index }))
     .filter(
-      ({ track: t }) => !q || [t.t, t.ar, t.al, t.g].some((field) => field?.toLowerCase().includes(q))
+      ({ track: t }) =>
+        !q || [t.t, t.ar, t.al, t.g].some((field) => field?.toLowerCase().includes(q)),
     );
   if (sort) {
     found.sort((a, b) => {
@@ -54,7 +55,7 @@ function trackContextMenu(e: MouseEvent, track: TrackItem) {
             playlists.map((pl) => ({
               label: pl.name,
               action: () => void post(`playlists/${pl.id}/items`, trackBody(track)),
-            }))
+            })),
           );
         }
       },
@@ -106,7 +107,7 @@ export function TrackTable() {
               key={col.key}
               className={cx(
                 styles.th,
-                sort?.key === col.key && (sort.asc ? styles.sortAsc : styles.sortDesc)
+                sort?.key === col.key && (sort.asc ? styles.sortAsc : styles.sortDesc),
               )}
               onClick={() =>
                 setSort({ key: col.key, asc: sort?.key === col.key ? !sort.asc : true })

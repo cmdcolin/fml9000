@@ -73,7 +73,10 @@ export function Radio() {
             <button className={cx(radio?.kept && styles.on)} onClick={() => void send("keep")}>
               {radio?.kept ? "Kept" : "Keep"} <kbd>k</kbd>
             </button>
-            <button className={cx(radio?.digging != null && styles.on)} onClick={() => void send("dig")}>
+            <button
+              className={cx(radio?.digging != null && styles.on)}
+              onClick={() => void send("dig")}
+            >
               Dig <kbd>d</kbd>
             </button>
           </div>
