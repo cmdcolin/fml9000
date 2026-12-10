@@ -19,3 +19,5 @@ serde_derive = { workspace = true }
 chrono = { workspace = true }
 rodio = { workspace = true }
 lofty = "0"
+rand = { workspace = true }
+rustfft = "6"

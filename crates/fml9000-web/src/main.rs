@@ -1,6 +1,8 @@
 mod api;
+mod radio;
 mod server;
 mod state;
+mod wall;
 mod ws;
 
 use state::{AppState, AudioCommand};
@@ -160,6 +162,9 @@ async fn main() {
             });
         println!("Video thumbnails: downloaded {downloaded} new from {total} videos");
     });
+
+    let survey_state = state.clone();
+    std::thread::spawn(move || survey_state.walls.survey());
 
     // Background YouTube channel refresh (every 6 hours, with polite delays)
     let refresh_state = state.clone();

@@ -3,7 +3,9 @@ use axum::Router;
 use std::sync::Arc;
 use tower_http::services::ServeDir;
 
-use crate::api::{browse, playback, playlists, queue, sidebar, sources, thumbnails, tracks, youtube};
+use crate::api::{
+    browse, playback, playlists, queue, radio, sidebar, sources, thumbnails, tracks, youtube,
+};
 use crate::state::AppState;
 use crate::ws;
 
@@ -27,6 +29,10 @@ pub fn create_router(state: Arc<AppState>) -> Router {
         .route("/playback/volume", post(playback::volume))
         .route("/playback/shuffle", post(playback::set_shuffle))
         .route("/playback/repeat", post(playback::set_repeat))
+        .route("/radio/next", post(radio::next))
+        .route("/radio/walls", post(radio::walls))
+        .route("/radio/keep", post(radio::keep))
+        .route("/radio/dig", post(radio::dig))
         // Browse (albums)
         .route("/albums", get(browse::get_albums))
         .route("/albums/{artist}/{album}", get(browse::get_album_tracks))

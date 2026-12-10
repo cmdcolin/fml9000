@@ -1,6 +1,7 @@
 use fml9000_core::{
-    compute_next_index, load_track_by_filename, load_video_by_id, mark_as_played,
-    pop_queue_front, queue_len, update_play_stats, AudioPlayer, MediaItem, NextTrackResult,
+    add_to_playlist, compute_next_index, create_playlist, get_playlist_items, get_user_playlists,
+    load_track_by_filename, load_tracks, load_video_by_id, mark_as_played, pop_queue_front,
+    queue_len, update_play_stats, AudioPlayer, MediaItem, NextTrackResult,
 };
 use rodio::Decoder;
 use std::fs::File;
@@ -11,6 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
+
+use crate::radio::{self, Radio, Walls};
+use crate::wall::WallCache;
+
+const KEEPS_PLAYLIST: &str = "radio keeps";
 
 #[derive(Clone, serde_derive::Serialize)]
 pub struct PlaybackState {
@@ -23,6 +29,7 @@ pub struct PlaybackState {
     pub shuffle_enabled: bool,
     pub repeat_mode: String,
     pub volume: f32,
+    pub radio: Radio,
 }
 
 #[derive(Clone, serde_derive::Serialize)]
@@ -172,6 +179,21 @@ fn run_audio_thread(rx: mpsc::Receiver<AudioCommand>) {
     }
 }
 
+fn keeps_id() -> Option<i32> {
+    get_user_playlists()
+        .ok()?
+        .iter()
+        .find(|p| p.name == KEEPS_PLAYLIST)
+        .map(|p| p.id)
+}
+
+fn is_in_playlist(id: i32, filename: &str) -> bool {
+    get_playlist_items(id)
+        .unwrap_or_default()
+        .iter()
+        .any(|item| item.track_filename() == Some(filename))
+}
+
 enum PlayStats {
     None,
     Track {
@@ -197,6 +219,10 @@ pub struct AppState {
     play_stats: Mutex<PlayStats>,
     pub volume: Mutex<f32>,
     pub new_video_counts: Mutex<HashMap<i32, usize>>,
+    pub walls: WallCache,
+    now_playing: RwLock<Option<MediaItem>>,
+    radio: Mutex<Radio>,
+    picking: Mutex<()>,
 }
 
 impl AppState {
@@ -217,6 +243,10 @@ impl AppState {
             play_stats: Mutex::new(PlayStats::None),
             volume: Mutex::new(1.0),
             new_video_counts: Mutex::new(HashMap::new()),
+            walls: WallCache::load(),
+            now_playing: RwLock::new(None),
+            radio: Mutex::new(Radio::default()),
+            picking: Mutex::new(()),
         })
     }
 
@@ -259,56 +289,143 @@ impl AppState {
     }
 
     pub fn play_index(&self, index: usize) -> Result<(), String> {
-        let items = self.playlist_items.read().unwrap();
-        let item = items.get(index).ok_or("Index out of range")?.clone();
-        drop(items);
+        let item = self
+            .playlist_items
+            .read()
+            .unwrap()
+            .get(index)
+            .cloned()
+            .ok_or("Index out of range")?;
+        self.play_item(&item)?;
+        *self.current_index.write().unwrap() = Some(index);
+        self.radio.lock().unwrap().on = false;
+        self.broadcast_state();
+        Ok(())
+    }
 
-        match &item {
-            MediaItem::Track(track) => {
-                let duration_secs = self.play_file(&track.filename)?;
-                *self.current_index.write().unwrap() = Some(index);
-                self.was_playing.store(true, Ordering::Relaxed);
-
-                *self.play_stats.lock().unwrap() = PlayStats::Track {
-                    filename: track.filename.clone(),
-                    duration_secs,
-                    counted: false,
-                };
-
-                let item_clone = item.clone();
-                std::thread::spawn(move || mark_as_played(&item_clone));
-
-                self.broadcast_state();
-                Ok(())
-            }
+    fn play_item(&self, item: &MediaItem) -> Result<(), String> {
+        let stats = match item {
+            MediaItem::Track(track) => PlayStats::Track {
+                filename: track.filename.clone(),
+                duration_secs: self.play_file(&track.filename)?,
+                counted: false,
+            },
             MediaItem::Video(video) => {
                 let duration_hint = video.duration_seconds.map(|s| s as f64);
                 let duration_secs = self.play_youtube(&video.video_id, duration_hint)?;
-                *self.current_index.write().unwrap() = Some(index);
-                self.was_playing.store(true, Ordering::Relaxed);
-
-                let effective_duration = if duration_secs > 0.0 {
-                    duration_secs
-                } else {
-                    duration_hint.unwrap_or(0.0)
-                };
-
-                *self.play_stats.lock().unwrap() = PlayStats::Video {
+                PlayStats::Video {
                     id: video.id,
-                    duration_secs: effective_duration,
+                    duration_secs: if duration_secs > 0.0 {
+                        duration_secs
+                    } else {
+                        duration_hint.unwrap_or(0.0)
+                    },
                     counted: false,
-                };
-
-                let item_clone = item.clone();
-                std::thread::spawn(move || mark_as_played(&item_clone));
-
-                self.broadcast_state();
-                Ok(())
+                }
             }
+        };
+        self.was_playing.store(true, Ordering::Relaxed);
+        *self.play_stats.lock().unwrap() = stats;
+        *self.now_playing.write().unwrap() = Some(item.clone());
+
+        let item_clone = item.clone();
+        std::thread::spawn(move || mark_as_played(&item_clone));
+        Ok(())
+    }
+
+    pub fn radio_next(&self) -> Result<(), String> {
+        let _picking = self.picking.lock().unwrap();
+        let tracks = load_tracks()?;
+        let Radio { walls, digging, .. } = self.radio.lock().unwrap().clone();
+
+        let track = std::iter::repeat_with(|| {
+            radio::pick(&tracks, walls, digging.as_deref(), &self.walls)
+        })
+        .take(5)
+        .flatten()
+        .find(|t| self.play_item(&MediaItem::Track(t.clone())).is_ok())
+        .ok_or(match walls {
+            Walls::Only => "No walls found yet, still listening",
+            _ => "Nothing playable found. Is the music drive mounted?",
+        })?;
+
+        let is_wall = self
+            .walls
+            .check(&track.filename, track.duration_seconds.unwrap_or(0));
+        let kept = keeps_id().is_some_and(|id| is_in_playlist(id, &track.filename));
+        *self.current_index.write().unwrap() = None;
+        let mut radio = self.radio.lock().unwrap();
+        radio.on = true;
+        radio.filename = Some(track.filename.clone());
+        radio.is_wall = is_wall;
+        radio.kept = kept;
+        Ok(())
+    }
+
+    pub fn radio_set_walls(&self, walls: Walls) -> Result<(), String> {
+        let unwanted = {
+            let mut radio = self.radio.lock().unwrap();
+            radio.walls = walls;
+            radio.digging = None;
+            radio.on
+                && match walls {
+                    Walls::No => radio.is_wall == Some(true),
+                    Walls::Only => radio.is_wall != Some(true),
+                    Walls::Any => false,
+                }
+        };
+        if unwanted {
+            self.radio_next()
+        } else {
+            Ok(())
         }
     }
 
+    pub fn radio_toggle_dig(&self) {
+        let artist = self
+            .now_playing
+            .read()
+            .unwrap()
+            .as_ref()
+            .and_then(|item| item.as_track()?.artist.clone());
+        let mut radio = self.radio.lock().unwrap();
+        radio.digging = match radio.digging {
+            Some(_) => None,
+            None => artist,
+        };
+    }
+
+    pub fn radio_keep(&self) -> Result<(), String> {
+        let item = self.now_playing.read().unwrap().clone();
+        if let Some(MediaItem::Track(track)) = item {
+            let id = match keeps_id() {
+                Some(id) => id,
+                None => create_playlist(KEEPS_PLAYLIST)?,
+            };
+            if !is_in_playlist(id, &track.filename) {
+                add_to_playlist(id, &MediaItem::Track(track))?;
+            }
+            self.radio.lock().unwrap().kept = true;
+        }
+        Ok(())
+    }
+
+    pub fn radio_on(&self) -> bool {
+        self.radio.lock().unwrap().on
+    }
+
     pub fn play_next(&self) {
+        if self.radio_on() {
+            if let Err(e) = self.radio_next() {
+                eprintln!("Radio: {e}");
+                self.stop();
+            }
+        } else {
+            self.play_next_in_list();
+        }
+    }
+
+    fn play_next_in_list(&self) {
         if queue_len() > 0 {
             if let Some(queue_item) = pop_queue_front() {
                 let items = self.playlist_items.read().unwrap();
@@ -336,13 +453,7 @@ impl AppState {
             NextTrackResult::PlayIndex(idx) => {
                 let _ = self.play_index(idx);
             }
-            NextTrackResult::Stop => {
-                self.send_audio(AudioCommand::Stop);
-                *self.current_index.write().unwrap() = None;
-                self.was_playing.store(false, Ordering::Relaxed);
-                *self.play_stats.lock().unwrap() = PlayStats::None;
-                self.broadcast_state();
-            }
+            NextTrackResult::Stop => self.stop(),
         }
     }
 
@@ -401,6 +512,8 @@ impl AppState {
     pub fn stop(&self) {
         self.send_audio(AudioCommand::Stop);
         *self.current_index.write().unwrap() = None;
+        *self.now_playing.write().unwrap() = None;
+        self.radio.lock().unwrap().on = false;
         self.was_playing.store(false, Ordering::Relaxed);
         *self.play_stats.lock().unwrap() = PlayStats::None;
         self.broadcast_state();
@@ -409,15 +522,17 @@ impl AppState {
     pub fn get_playback_state(&self) -> PlaybackState {
         let audio = self.get_audio_state();
         let current_index = *self.current_index.read().unwrap();
-        let items = self.playlist_items.read().unwrap();
-        let current_track = current_index.and_then(|idx| {
-            items.get(idx).map(|item| TrackInfo {
+        let current_track = self
+            .now_playing
+            .read()
+            .unwrap()
+            .as_ref()
+            .map(|item| TrackInfo {
                 title: item.title().to_string(),
                 artist: item.artist().to_string(),
                 album: item.album().to_string(),
                 duration_str: item.duration_str(),
-            })
-        });
+            });
         let repeat_mode = *self.repeat_mode.lock().unwrap();
 
         PlaybackState {
@@ -430,6 +545,7 @@ impl AppState {
             shuffle_enabled: self.shuffle_enabled.load(Ordering::Relaxed),
             repeat_mode: format!("{:?}", repeat_mode).to_lowercase(),
             volume: audio.volume,
+            radio: self.radio.lock().unwrap().clone(),
         }
     }
 

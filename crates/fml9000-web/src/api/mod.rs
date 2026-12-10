@@ -2,6 +2,7 @@ pub mod browse;
 pub mod playback;
 pub mod playlists;
 pub mod queue;
+pub mod radio;
 pub mod sidebar;
 pub mod sources;
 pub mod thumbnails;

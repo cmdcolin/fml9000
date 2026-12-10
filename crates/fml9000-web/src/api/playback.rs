@@ -58,19 +58,25 @@ pub async fn next(
 pub async fn prev(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
-    let current_index = *state.current_index.read().unwrap();
-    let playlist_len = state.playlist_items.read().unwrap().len();
+    if state.radio_on() {
+        state.send_audio(AudioCommand::Seek(0.0));
+        state.broadcast_state();
+        Ok(Json(serde_json::json!({"ok": true})))
+    } else {
+        let current_index = *state.current_index.read().unwrap();
+        let playlist_len = state.playlist_items.read().unwrap().len();
 
-    match fml9000_core::compute_prev_index(current_index, playlist_len) {
-        fml9000_core::NextTrackResult::PlayIndex(idx) => {
-            state
-                .play_index(idx)
-                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-            Ok(Json(serde_json::json!({"ok": true, "index": idx})))
-        }
-        fml9000_core::NextTrackResult::Stop => {
-            state.stop();
-            Ok(Json(serde_json::json!({"ok": true, "stopped": true})))
+        match fml9000_core::compute_prev_index(current_index, playlist_len) {
+            fml9000_core::NextTrackResult::PlayIndex(idx) => {
+                state
+                    .play_index(idx)
+                    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+                Ok(Json(serde_json::json!({"ok": true, "index": idx})))
+            }
+            fml9000_core::NextTrackResult::Stop => {
+                state.stop();
+                Ok(Json(serde_json::json!({"ok": true, "stopped": true})))
+            }
         }
     }
 }
