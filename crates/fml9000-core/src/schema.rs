@@ -1,6 +1,23 @@
 // @generated automatically by Diesel CLI.
 
 diesel::table! {
+    listens (id) {
+        id -> Integer,
+        track_filename -> Nullable<Text>,
+        youtube_video_id -> Nullable<Integer>,
+        channel_id -> Nullable<Integer>,
+        title -> Text,
+        artist -> Text,
+        started_at -> Timestamp,
+        heard_secs -> Double,
+        duration_secs -> Nullable<Double>,
+        ending -> Text,
+        kept -> Bool,
+        on_radio -> Bool,
+    }
+}
+
+diesel::table! {
     playback_queue (id) {
         id -> Integer,
         position -> Integer,
@@ -82,6 +99,7 @@ diesel::joinable!(playlist_tracks -> youtube_videos (youtube_video_id));
 diesel::joinable!(youtube_videos -> youtube_channels (channel_id));
 
 diesel::allow_tables_to_appear_in_same_query!(
+  listens,
   playback_queue,
   playlist_tracks,
   playlists,

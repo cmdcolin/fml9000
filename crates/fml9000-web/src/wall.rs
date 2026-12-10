@@ -110,8 +110,7 @@ pub struct WallCache {
 
 impl WallCache {
     pub fn load() -> Self {
-        let path = fml9000_core::settings::get_project_dirs()
-            .map(|dirs| dirs.config_dir().join("walls.tsv"));
+        let path = fml9000_core::settings::config_dir().map(|dir| dir.join("walls.tsv"));
         let known = path
             .as_deref()
             .and_then(|p: &Path| File::open(p).ok())

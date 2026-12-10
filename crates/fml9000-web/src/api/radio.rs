@@ -3,20 +3,29 @@ use axum::Json;
 use std::sync::Arc;
 
 use super::{act, Reply};
-use crate::radio::Walls;
+use crate::radio::{Pool, Walls};
+use crate::source::ItemKey;
 use crate::state::AppState;
 
 pub async fn next(State(state): State<Arc<AppState>>) -> Reply {
     act(state, AppState::radio_next).await
 }
 
-#[derive(serde_derive::Deserialize)]
-pub struct PlayRequest {
-    pub id: i32,
+pub async fn play(State(state): State<Arc<AppState>>, Json(key): Json<ItemKey>) -> Reply {
+    act(state, move |s| s.radio_play(&key)).await
 }
 
-pub async fn play(State(state): State<Arc<AppState>>, Json(req): Json<PlayRequest>) -> Reply {
-    act(state, move |s| s.radio_play_video(req.id)).await
+#[derive(serde_derive::Deserialize)]
+pub struct PoolRequest {
+    pub pool: Pool,
+}
+
+pub async fn pool(State(state): State<Arc<AppState>>, Json(req): Json<PoolRequest>) -> Reply {
+    act(state, move |s| {
+        s.radio_set_pool(req.pool);
+        Ok(())
+    })
+    .await
 }
 
 #[derive(serde_derive::Deserialize)]
@@ -28,8 +37,8 @@ pub async fn walls(State(state): State<Arc<AppState>>, Json(req): Json<WallsRequ
     act(state, move |s| s.radio_set_walls(req.walls)).await
 }
 
-pub async fn keep(State(state): State<Arc<AppState>>) -> Reply {
-    act(state, AppState::radio_keep).await
+pub async fn keep(State(state): State<Arc<AppState>>, Json(key): Json<ItemKey>) -> Reply {
+    act(state, move |s| s.radio_keep(&key)).await
 }
 
 pub async fn dig(State(state): State<Arc<AppState>>) -> Reply {

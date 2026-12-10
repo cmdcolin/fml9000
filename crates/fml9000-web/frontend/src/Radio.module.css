@@ -1,5 +1,12 @@
+.station {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
 .radio {
   flex: 1;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -47,6 +54,13 @@
   margin-top: -6px;
   font-size: 14px;
   color: var(--text-dim);
+}
+
+.why {
+  margin-top: -4px;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--accent);
 }
 
 .tag {
@@ -120,4 +134,26 @@
   position: relative;
   border-color: var(--accent);
   color: var(--accent);
+}
+
+@media (max-width: 800px) {
+  .station {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .radio {
+    flex: none;
+    padding: 16px;
+    overflow: visible;
+  }
+
+  .art {
+    height: auto;
+    width: min(80vw, 50vh);
+  }
+
+  .video {
+    width: min(90vw, 60vh);
+  }
 }

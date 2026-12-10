@@ -55,8 +55,8 @@ export function loadItems(source: Source) {
   return get<TrackItem[]>(sourcePath(source));
 }
 
-export function itemKey(track: TrackItem): ItemKey {
-  return track.f ? { track_filename: track.f } : { youtube_video_id: track.video_db_id };
+export function itemKey(item: { f?: string | null; video_db_id?: number | null }): ItemKey {
+  return item.f ? { track_filename: item.f } : { youtube_video_id: item.video_db_id ?? undefined };
 }
 
 export function playFrom(sources: Source[], track: TrackItem, index: number, order?: number[]) {

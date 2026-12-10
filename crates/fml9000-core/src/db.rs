@@ -1,7 +1,7 @@
 use crate::media_item::MediaItem;
 use crate::models::*;
 use crate::schema::{playlist_tracks, playlists, tracks, youtube_channels, youtube_videos};
-use crate::settings::get_project_dirs;
+use crate::settings::config_dir;
 use diesel::prelude::*;
 use diesel::sqlite::SqliteConnection;
 use diesel_migrations::{embed_migrations, EmbeddedMigrations, MigrationHarness};
@@ -30,10 +30,8 @@ fn get_database_url() -> Result<&'static str, String> {
   if let Some(url) = DATABASE_URL.get() {
     return Ok(url.as_str());
   }
-  let proj_dirs =
-    get_project_dirs().ok_or_else(|| "Could not determine config directory".to_string())?;
-  let config_dir = proj_dirs.config_dir();
-  std::fs::create_dir_all(config_dir)
+  let config_dir = config_dir().ok_or_else(|| "Could not determine config directory".to_string())?;
+  std::fs::create_dir_all(&config_dir)
     .map_err(|e| format!("Failed to create config directory: {e}"))?;
   let path = config_dir.join("library.db");
   let path_str = path
@@ -1315,4 +1313,51 @@ mod tests {
     assert_eq!(f, f2);
     assert_eq!(format!("{:?}", f), format!("{:?}", f2));
   }
+}
+
+pub fn record_listen(listen: &NewListen) -> Result<(), String> {
+  use crate::schema::listens;
+  with_db(|conn| {
+    diesel::insert_into(listens::table)
+      .values(listen)
+      .execute(conn)
+      .map_err(|e| e.to_string())?;
+    Ok(())
+  })
+}
+
+pub fn load_listens() -> Result<Vec<Listen>, String> {
+  use crate::schema::listens;
+  with_db(|conn| {
+    listens::table
+      .select(Listen::as_select())
+      .order(listens::started_at.asc())
+      .load(conn)
+      .map_err(|e| e.to_string())
+  })
+}
+
+pub fn keep_last_listen(item: &MediaItem) -> Result<(), String> {
+  use crate::schema::listens::dsl;
+  with_db(|conn| {
+    let last: Option<i32> = match (item.track_filename(), item.video_db_id()) {
+      (Some(filename), _) => dsl::listens
+        .filter(dsl::track_filename.eq(filename))
+        .select(diesel::dsl::max(dsl::id))
+        .first(conn),
+      (None, Some(id)) => dsl::listens
+        .filter(dsl::youtube_video_id.eq(id))
+        .select(diesel::dsl::max(dsl::id))
+        .first(conn),
+      (None, None) => Ok(None),
+    }
+    .map_err(|e| e.to_string())?;
+    if let Some(id) = last {
+      diesel::update(dsl::listens.find(id))
+        .set(dsl::kept.eq(true))
+        .execute(conn)
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+  })
 }

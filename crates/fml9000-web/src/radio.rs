@@ -1,3 +1,4 @@
+use chrono::NaiveDateTime;
 use fml9000_core::{MediaItem, Track, YouTubeVideo};
 use rand::seq::IndexedRandom;
 use std::collections::HashMap;
@@ -5,11 +6,13 @@ use std::hash::Hash;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::taste::{explain, Taste};
 use crate::wall::WallCache;
 
 const MIN_SECS: i32 = 40;
 const ATTEMPTS: usize = 40;
 const VIDEO_SHARE: f64 = 0.25;
+const OLD_FRIEND_DAYS: i64 = 90;
 
 #[derive(Clone, Copy, Default, PartialEq, serde_derive::Serialize, serde_derive::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -18,6 +21,15 @@ pub enum Walls {
     #[default]
     Any,
     Only,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, serde_derive::Serialize, serde_derive::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Pool {
+    #[default]
+    New,
+    Any,
+    Old,
 }
 
 #[derive(Clone, serde_derive::Serialize)]
@@ -38,56 +50,118 @@ pub struct Radio {
     pub on: bool,
     pub tuning: bool,
     pub walls: Walls,
+    pub pool: Pool,
     pub digging: Option<Dig>,
     pub filename: Option<String>,
     pub video_id: Option<String>,
     pub is_wall: Option<bool>,
     pub kept: bool,
+    pub why: Option<String>,
 }
 
-fn choose<'a, T, K: Hash + Eq>(
+pub struct Pick {
+    pub item: MediaItem,
+    pub why: String,
+}
+
+pub struct Tuning<'a> {
+    pub walls: Walls,
+    pub pool: Pool,
+    pub digging: Option<&'a Dig>,
+    pub cache: &'a WallCache,
+    pub taste: &'a Taste,
+    pub now: NaiveDateTime,
+}
+
+trait Heard {
+    fn last_played(&self) -> Option<NaiveDateTime>;
+}
+
+impl Heard for Track {
+    fn last_played(&self) -> Option<NaiveDateTime> {
+        self.last_played
+    }
+}
+
+impl Heard for YouTubeVideo {
+    fn last_played(&self) -> Option<NaiveDateTime> {
+        self.last_played
+    }
+}
+
+type Tier<T> = Box<dyn Fn(&T) -> bool>;
+
+fn tiers<T: Heard>(pool: Pool, now: NaiveDateTime) -> Vec<Tier<T>> {
+    let long_ago = now - chrono::Duration::days(OLD_FRIEND_DAYS);
+    match pool {
+        Pool::New => vec![Box::new(|t: &T| t.last_played().is_none())],
+        Pool::Any => Vec::new(),
+        Pool::Old => vec![
+            Box::new(move |t: &T| t.last_played().is_some_and(|p| p < long_ago)),
+            Box::new(|t: &T| t.last_played().is_some()),
+        ],
+    }
+}
+
+fn choose<'a, T: Heard, K: Hash + Eq>(
     eligible: Vec<&'a Arc<T>>,
-    unheard: impl Fn(&T) -> bool,
+    tiers: &[Tier<T>],
     group: impl Fn(&'a T) -> K,
+    weight: impl Fn(&K) -> f64,
     playable: impl Fn(&T) -> bool,
 ) -> Option<Arc<T>> {
-    let fresh: Vec<&Arc<T>> = eligible.iter().copied().filter(|i| unheard(i)).collect();
-    let pool = if fresh.is_empty() { eligible } else { fresh };
+    let pool = tiers
+        .iter()
+        .map(|tier| eligible.iter().copied().filter(|i| tier(i)).collect::<Vec<_>>())
+        .find(|pool| !pool.is_empty())
+        .unwrap_or_else(|| eligible.clone());
 
     let mut groups: HashMap<K, Vec<&Arc<T>>> = HashMap::new();
     for item in pool {
         groups.entry(group(item)).or_default().push(item);
     }
-    let groups: Vec<Vec<&Arc<T>>> = groups.into_values().collect();
+    let groups: Vec<(K, Vec<&Arc<T>>)> = groups.into_iter().collect();
 
-    std::iter::repeat_with(|| groups.choose(&mut rand::rng())?.choose(&mut rand::rng()).copied())
-        .take(ATTEMPTS)
-        .flatten()
-        .find(|i| playable(i))
-        .cloned()
+    std::iter::repeat_with(|| {
+        groups
+            .choose_weighted(&mut rand::rng(), |(key, _)| weight(key))
+            .ok()?
+            .1
+            .choose(&mut rand::rng())
+            .copied()
+    })
+    .take(ATTEMPTS)
+    .flatten()
+    .find(|i| playable(i))
+    .cloned()
 }
 
-fn pick_track(
-    tracks: &[Arc<Track>],
-    walls: Walls,
-    artist: Option<&str>,
-    cache: &WallCache,
-) -> Option<MediaItem> {
+fn artist_of(track: &Track) -> &str {
+    track.artist.as_deref().unwrap_or(&track.filename)
+}
+
+fn pick_track(tracks: &[Arc<Track>], artist: Option<&str>, tuning: &Tuning) -> Option<Pick> {
+    let Tuning {
+        walls, cache, taste, ..
+    } = *tuning;
     let eligible = tracks
         .iter()
         .filter(|t| match artist {
             Some(name) => t.artist.as_deref() == Some(name),
             None => {
                 t.duration_seconds.unwrap_or(0) >= MIN_SECS
+                    && !taste.benched_track(&t.filename)
                     && (walls != Walls::Only || cache.known(&t.filename) == Some(true))
             }
         })
         .collect();
 
+    let pool = if artist.is_some() { Pool::Any } else { tuning.pool };
     choose(
         eligible,
-        |t| t.last_played.is_none(),
-        |t| t.artist.as_deref().unwrap_or(&t.filename),
+        &tiers(pool, tuning.now),
+        artist_of,
+        |name| taste.artist(name).weight(),
         |t| {
             Path::new(&t.filename).exists()
                 && (artist.is_some()
@@ -95,34 +169,73 @@ fn pick_track(
                     || cache.check(&t.filename, t.duration_seconds.unwrap_or(0)) != Some(true))
         },
     )
-    .map(MediaItem::Track)
+    .map(|track| {
+        let who = artist_of(&track).to_string();
+        Pick {
+            why: match artist {
+                Some(name) => format!("Digging deeper into {name}"),
+                None => explain(&who, taste.artist(&who), track.last_played, tuning.now),
+            },
+            item: MediaItem::Track(track),
+        }
+    })
 }
 
-fn pick_video(videos: &[Arc<YouTubeVideo>], channel: Option<i32>) -> Option<MediaItem> {
+fn pick_video(
+    videos: &[Arc<YouTubeVideo>],
+    channel: Option<&str>,
+    channel_id: Option<i32>,
+    channel_names: &HashMap<i32, String>,
+    tuning: &Tuning,
+) -> Option<Pick> {
+    let taste = tuning.taste;
     let eligible = videos
         .iter()
-        .filter(|v| match channel {
+        .filter(|v| match channel_id {
             Some(id) => v.channel_id == id,
-            None => v.duration_seconds.is_none_or(|secs| secs >= MIN_SECS),
+            None => {
+                v.duration_seconds.is_none_or(|secs| secs >= MIN_SECS)
+                    && !taste.benched_video(v.id)
+            }
         })
         .collect();
 
-    choose(eligible, |v| v.last_played.is_none(), |v| v.channel_id, |_| true).map(MediaItem::Video)
+    let pool = if channel_id.is_some() { Pool::Any } else { tuning.pool };
+    choose(
+        eligible,
+        &tiers(pool, tuning.now),
+        |v| v.channel_id,
+        |id| taste.channel(*id).weight(),
+        |_| true,
+    )
+    .map(|video| {
+        let who = channel_names
+            .get(&video.channel_id)
+            .map_or("this channel", String::as_str);
+        Pick {
+            why: match channel {
+                Some(name) => format!("Digging deeper into {name}"),
+                None => explain(who, taste.channel(video.channel_id), video.last_played, tuning.now),
+            },
+            item: MediaItem::Video(video),
+        }
+    })
 }
 
 pub fn pick(
     tracks: &[Arc<Track>],
     videos: &[Arc<YouTubeVideo>],
-    walls: Walls,
-    digging: Option<&Dig>,
-    cache: &WallCache,
-) -> Option<MediaItem> {
-    let track = || pick_track(tracks, walls, None, cache);
-    let video = || pick_video(videos, None);
-    match digging {
-        Some(Dig::Artist { name }) => pick_track(tracks, walls, Some(name), cache),
-        Some(Dig::Channel { id, .. }) => pick_video(videos, Some(*id)),
-        None if walls != Walls::Any => track(),
+    channel_names: &HashMap<i32, String>,
+    tuning: &Tuning,
+) -> Option<Pick> {
+    let track = || pick_track(tracks, None, tuning);
+    let video = || pick_video(videos, None, None, channel_names, tuning);
+    match tuning.digging {
+        Some(Dig::Artist { name }) => pick_track(tracks, Some(name), tuning),
+        Some(Dig::Channel { id, name }) => {
+            pick_video(videos, Some(name), Some(*id), channel_names, tuning)
+        }
+        None if tuning.walls != Walls::Any => track(),
         None if rand::random_bool(VIDEO_SHARE) => video().or_else(track),
         None => track().or_else(video),
     }

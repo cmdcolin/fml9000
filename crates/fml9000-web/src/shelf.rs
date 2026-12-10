@@ -13,7 +13,7 @@ pub struct Tape {
 }
 
 fn cleared_path() -> Option<PathBuf> {
-    fml9000_core::settings::get_project_dirs().map(|dirs| dirs.config_dir().join("shelf-cleared"))
+    fml9000_core::settings::config_dir().map(|dir| dir.join("shelf-cleared"))
 }
 
 fn cleared_up_to() -> i32 {

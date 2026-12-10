@@ -1,11 +1,11 @@
-use crate::settings::get_project_dirs;
+use crate::settings::config_dir;
 use lofty::file::TaggedFileExt;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
 
 fn cache_dir() -> Option<PathBuf> {
-  get_project_dirs().map(|dirs| dirs.config_dir().join("thumbnails"))
+  config_dir().map(|dir| dir.join("thumbnails"))
 }
 
 fn hash_key(key: &str) -> String {

@@ -8,6 +8,7 @@ interface Store {
   view: View;
   sources: string[];
   youtubeRefreshCount: number;
+  listenCount: number;
   error: string | null;
 }
 
@@ -21,6 +22,7 @@ export const useStore = create<Store>(() => ({
   view: view === "table" || view === "browse" ? view : "radio",
   sources: (params.get("source") ?? "all-tracks").split(",").filter(Boolean),
   youtubeRefreshCount: 0,
+  listenCount: 0,
   error: null,
 }));
 
@@ -33,6 +35,8 @@ export function connectWebSocket() {
       useStore.setState({ playback: msg.data });
     } else if (msg.type === "youtube_refresh") {
       useStore.setState((s) => ({ youtubeRefreshCount: s.youtubeRefreshCount + 1 }));
+    } else if (msg.type === "listened") {
+      useStore.setState((s) => ({ listenCount: s.listenCount + 1 }));
     }
   };
   ws.onclose = () => setTimeout(connectWebSocket, 2000);

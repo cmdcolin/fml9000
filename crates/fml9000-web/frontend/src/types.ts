@@ -47,15 +47,47 @@ export type RepeatMode = "off" | "all" | "one";
 
 export type Walls = "no" | "any" | "only";
 
+export type Pool = "new" | "any" | "old";
+
 export interface Radio {
   on: boolean;
   tuning: boolean;
   walls: Walls;
+  pool: Pool;
   digging: { name: string } | null;
   filename: string | null;
   video_id: string | null;
   is_wall: boolean | null;
   kept: boolean;
+  why: string | null;
+}
+
+export interface LogEntry {
+  title: string;
+  artist: string;
+  f: string | null;
+  video_db_id: number | null;
+  video_id: string | null;
+  started_at: string;
+  heard_secs: number;
+  duration_secs: number | null;
+  ending: "finished" | "skipped" | "stopped";
+  kept: boolean;
+  on_radio: boolean;
+}
+
+export interface Week {
+  listened_secs: number;
+  listens: number;
+  first_listens: number;
+  new_artists: string[];
+  top_artists: string[];
+  streak_days: number;
+}
+
+export interface LogData {
+  recent: LogEntry[];
+  week: Week;
 }
 
 export interface NavItem {

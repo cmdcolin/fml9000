@@ -1,9 +1,11 @@
 mod api;
+mod log;
 mod radio;
 mod server;
 mod shelf;
 mod source;
 mod state;
+mod taste;
 mod stream;
 mod wall;
 mod ws;

@@ -2,6 +2,7 @@ use directories::ProjectDirs;
 use serde::de::Deserializer;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
+use std::path::PathBuf;
 
 fn default_volume() -> f64 {
   1.0
@@ -79,21 +80,19 @@ impl CoreSettings {
   }
 }
 
-pub fn get_project_dirs() -> Option<ProjectDirs> {
-  ProjectDirs::from("com", "github", "fml9000")
-}
-
-pub fn get_config_path() -> Option<std::path::PathBuf> {
-  get_project_dirs().map(|dirs| dirs.config_dir().to_path_buf())
+pub fn config_dir() -> Option<PathBuf> {
+  std::env::var_os("FML9000_CONFIG_DIR")
+    .map(PathBuf::from)
+    .or_else(|| ProjectDirs::from("com", "github", "fml9000").map(|dirs| dirs.config_dir().to_path_buf()))
 }
 
 pub fn read_settings<T: Default + for<'de> Deserialize<'de>>() -> T {
-  let Some(proj_dirs) = get_project_dirs() else {
+  let Some(dir) = config_dir() else {
     eprintln!("Warning: Could not determine config directory, using defaults");
     return T::default();
   };
 
-  let path = proj_dirs.config_dir().join("config.toml");
+  let path = dir.join("config.toml");
 
   match std::fs::read_to_string(&path) {
     Ok(conf) => toml::from_str(&conf).unwrap_or_else(|e| {
@@ -139,11 +138,11 @@ fn default_section_expanded() -> [bool; 3] {
 }
 
 pub fn read_state() -> AppState {
-  let Some(proj_dirs) = get_project_dirs() else {
+  let Some(dir) = config_dir() else {
     return AppState::default();
   };
 
-  let path = proj_dirs.config_dir().join("state.toml");
+  let path = dir.join("state.toml");
 
   match std::fs::read_to_string(&path) {
     Ok(contents) => toml::from_str(&contents).unwrap_or_else(|e| {
@@ -155,10 +154,9 @@ pub fn read_state() -> AppState {
 }
 
 fn write_toml_file<T: Serialize>(data: &T, filename: &str) -> Result<(), String> {
-  let proj_dirs = get_project_dirs().ok_or("Could not determine config directory")?;
-  let dir = proj_dirs.config_dir();
+  let dir = config_dir().ok_or("Could not determine config directory")?;
 
-  std::fs::create_dir_all(dir).map_err(|e| format!("Failed to create config directory: {e}"))?;
+  std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create config directory: {e}"))?;
 
   let toml = toml::to_string(data).map_err(|e| format!("Failed to serialize {filename}: {e}"))?;
 

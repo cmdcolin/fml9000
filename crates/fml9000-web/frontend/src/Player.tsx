@@ -19,6 +19,7 @@ function togglePlay() {
 
 export function isShortcut(e: KeyboardEvent) {
   return !(
+    e.repeat ||
     e.ctrlKey ||
     e.metaKey ||
     e.altKey ||

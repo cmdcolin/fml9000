@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useStore } from "./state";
-import { get, post } from "./api";
+import { get, itemKey, post } from "./api";
 import { isShortcut } from "./Player";
 import { cx, thumbnailUrl, videoThumbnailUrl } from "./util";
-import type { PlaybackState, Walls } from "./types";
+import type { ItemKey, PlaybackState, Pool, Walls } from "./types";
 import { Shelf } from "./Shelf";
+import { OnAir } from "./OnAir";
 import styles from "./Radio.module.css";
 
 const WALL_CHOICES: { walls: Walls; label: string }[] = [
@@ -13,15 +14,26 @@ const WALL_CHOICES: { walls: Walls; label: string }[] = [
   { walls: "only", label: "Only walls" },
 ];
 
+const POOL_CHOICES: { pool: Pool; label: string }[] = [
+  { pool: "new", label: "New to me" },
+  { pool: "any", label: "Anything" },
+  { pool: "old", label: "Old friends" },
+];
+
 export function Radio() {
   const radio = useStore((s) => s.playback?.radio);
   const track = useStore((s) => s.playback?.current_track);
 
   function send(
-    action: "next" | "keep" | "dig" | "walls" | "play",
-    body?: { walls: Walls } | { id: number },
+    action: "next" | "keep" | "dig" | "walls" | "pool" | "play",
+    body?: { walls: Walls } | { pool: Pool } | ItemKey,
   ) {
     return post(`radio/${action}`, body);
+  }
+
+  function keep() {
+    const now = useStore.getState().playback?.current_track;
+    return now ? send("keep", itemKey(now)) : Promise.resolve(false);
   }
 
   useEffect(() => {
@@ -35,7 +47,7 @@ export function Radio() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (isShortcut(e)) {
-        if (e.key === "k") void send("keep");
+        if (e.key === "k") void keep();
         else if (e.key === "d") void send("dig");
       }
     }
@@ -52,51 +64,66 @@ export function Radio() {
         : null;
 
   return (
-    <div className={styles.radio}>
-      {art && track ? (
-        <>
-          <Art key={art} src={art} video={radio?.video_id != null} />
-          <div className={styles.title}>{track.title}</div>
-          <div className={styles.meta}>
-            <span>{[track.artist, track.album].filter(Boolean).join(" · ")}</span>
-            {radio?.is_wall && <span className={styles.tag}>wall</span>}
-            {radio?.video_id && <span className={styles.tag}>youtube</span>}
-            {radio?.digging && <span className={styles.tag}>digging {radio.digging.name}</span>}
-          </div>
+    <div className={styles.station}>
+      <div className={styles.radio}>
+        {art && track ? (
+          <>
+            <Art key={art} src={art} video={radio?.video_id != null} />
+            <div className={styles.title}>{track.title}</div>
+            <div className={styles.meta}>
+              <span>{[track.artist, track.album].filter(Boolean).join(" · ")}</span>
+              {radio?.is_wall && <span className={styles.tag}>wall</span>}
+              {radio?.video_id && <span className={styles.tag}>youtube</span>}
+              {radio?.digging && <span className={styles.tag}>digging {radio.digging.name}</span>}
+            </div>
+            {radio?.why && <div className={styles.why}>{radio.why}</div>}
+            <div className={styles.actions}>
+              <button onClick={() => void send("next")}>
+                {radio?.tuning ? "Tuning..." : "Skip"} <kbd>n</kbd>
+              </button>
+              <button className={cx(radio?.kept && styles.on)} onClick={() => void keep()}>
+                {radio?.kept ? "Kept" : "Keep"} <kbd>k</kbd>
+              </button>
+              <button
+                className={cx(radio?.digging != null && styles.on)}
+                onClick={() => void send("dig")}
+              >
+                Dig <kbd>d</kbd>
+              </button>
+            </div>
+          </>
+        ) : (
           <div className={styles.actions}>
             <button onClick={() => void send("next")}>
-              {radio?.tuning ? "Tuning..." : "Skip"} <kbd>n</kbd>
-            </button>
-            <button className={cx(radio?.kept && styles.on)} onClick={() => void send("keep")}>
-              {radio?.kept ? "Kept" : "Keep"} <kbd>k</kbd>
-            </button>
-            <button
-              className={cx(radio?.digging != null && styles.on)}
-              onClick={() => void send("dig")}
-            >
-              Dig <kbd>d</kbd>
+              {radio?.tuning ? "Tuning..." : "Tune in"}
             </button>
           </div>
-        </>
-      ) : (
-        <div className={styles.actions}>
-          <button onClick={() => void send("next")}>
-            {radio?.tuning ? "Tuning..." : "Tune in"}
-          </button>
+        )}
+        <div className={styles.walls}>
+          {POOL_CHOICES.map((choice) => (
+            <button
+              key={choice.pool}
+              className={cx(radio?.pool === choice.pool && styles.on)}
+              onClick={() => void send("pool", { pool: choice.pool })}
+            >
+              {choice.label}
+            </button>
+          ))}
         </div>
-      )}
-      <div className={styles.walls}>
-        {WALL_CHOICES.map((choice) => (
-          <button
-            key={choice.walls}
-            className={cx(radio?.walls === choice.walls && styles.on)}
-            onClick={() => void send("walls", { walls: choice.walls })}
-          >
-            {choice.label}
-          </button>
-        ))}
+        <div className={styles.walls}>
+          {WALL_CHOICES.map((choice) => (
+            <button
+              key={choice.walls}
+              className={cx(radio?.walls === choice.walls && styles.on)}
+              onClick={() => void send("walls", { walls: choice.walls })}
+            >
+              {choice.label}
+            </button>
+          ))}
+        </div>
+        <Shelf onPlay={(id) => void send("play", { youtube_video_id: id })} />
       </div>
-      <Shelf onPlay={(id) => void send("play", { id })} />
+      <OnAir onPlay={(entry) => void send("play", itemKey(entry))} />
     </div>
   );
 }

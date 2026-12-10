@@ -1,8 +1,8 @@
 use fml9000_core::{
     add_to_playlist, compute_next_index, create_playlist, get_all_videos, get_channel_name_map,
-    compute_prev_index, get_playlist_items, get_user_playlists, load_track_by_filename,
-    load_tracks, load_video_by_id, mark_as_played, pop_queue_front, update_play_stats,
-    AudioPlayer, MediaItem, NextTrackResult,
+    compute_prev_index, get_playlist_items, get_user_playlists, keep_last_listen, load_listens,
+    load_track_by_filename, load_tracks, load_video_by_id, mark_as_played, pop_queue_front,
+    record_listen, update_play_stats, AudioPlayer, MediaItem, NewListen, NextTrackResult,
 };
 use rodio::{Decoder, Source};
 use std::fs::File;
@@ -13,9 +13,10 @@ use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-use crate::radio::{self, Dig, Radio, Walls};
+use crate::radio::{self, Dig, Pool, Radio, Tuning, Walls};
 use crate::source::{self, ItemKey};
 use crate::stream::Stream;
+use crate::taste::{Ending, Taste};
 use crate::wall::WallCache;
 
 const KEEPS_PLAYLIST: &str = "radio keeps";
@@ -174,6 +175,7 @@ pub struct AppState {
     radio: Mutex<Radio>,
     picking: Mutex<()>,
     requests: AtomicU64,
+    listening: Mutex<Option<NewListen>>,
 }
 
 struct NowPlaying {
@@ -204,6 +206,7 @@ impl AppState {
             radio: Mutex::new(Radio::default()),
             picking: Mutex::new(()),
             requests: AtomicU64::new(0),
+            listening: Mutex::new(None),
         })
     }
 
@@ -267,7 +270,50 @@ impl AppState {
         self.requests.fetch_add(1, Ordering::SeqCst) + 1
     }
 
+    fn begin_listen(&self, item: &MediaItem, info: &TrackInfo, duration_secs: f64) {
+        *self.listening.lock().unwrap() = Some(NewListen {
+            track_filename: item.track_filename().map(str::to_string),
+            youtube_video_id: item.video_db_id(),
+            channel_id: item.as_video().map(|v| v.channel_id),
+            title: info.title.clone(),
+            artist: info.artist.clone(),
+            started_at: chrono::Utc::now().naive_utc(),
+            heard_secs: 0.0,
+            duration_secs: (duration_secs > 0.0).then_some(duration_secs),
+            ending: String::new(),
+            kept: false,
+            on_radio: false,
+        });
+    }
+
+    fn end_listen(&self, ending: Ending) {
+        let mut listening = self.listening.lock().unwrap();
+        if let Some(mut listen) = listening.take() {
+            let elapsed = (chrono::Utc::now().naive_utc() - listen.started_at).as_seconds_f64();
+            listen.heard_secs = match ending {
+                Ending::Finished => listen.duration_secs.unwrap_or(elapsed),
+                Ending::Skipped | Ending::Stopped => self.get_audio_state().position_secs,
+            };
+            listen.ending = ending.as_str().to_string();
+            match record_listen(&listen) {
+                Ok(()) => {
+                    let _ = self
+                        .ws_broadcast
+                        .send(serde_json::json!({ "type": "listened" }).to_string());
+                }
+                Err(e) => eprintln!("Failed to record listen: {e}"),
+            }
+        }
+    }
+
+    fn update_listen(&self, change: impl FnOnce(&mut NewListen)) {
+        if let Some(listen) = self.listening.lock().unwrap().as_mut() {
+            change(listen);
+        }
+    }
+
     fn play_item(&self, item: &MediaItem) -> Result<bool, String> {
+        self.end_listen(Ending::Skipped);
         let request = self.supersede();
         let stats = match item {
             MediaItem::Track(track) => Some(PlayStats::Track {
@@ -296,18 +342,26 @@ impl AppState {
         };
         let started = stats.is_some();
         if let Some(stats) = stats {
+            let duration_secs = match stats {
+                PlayStats::Track { duration_secs, .. } | PlayStats::Video { duration_secs, .. } => {
+                    duration_secs
+                }
+                PlayStats::None => 0.0,
+            };
+            let info = TrackInfo {
+                title: item.title().to_string(),
+                artist: item.artist_with_channel_names(&get_channel_name_map()),
+                album: item.album().to_string(),
+                duration_str: item.duration_str(),
+                f: item.track_filename().map(str::to_string),
+                video_db_id: item.video_db_id(),
+            };
             self.was_playing.store(true, Ordering::Relaxed);
             *self.play_stats.lock().unwrap() = stats;
+            self.begin_listen(item, &info, duration_secs);
             *self.now_playing.write().unwrap() = Some(NowPlaying {
                 item: item.clone(),
-                info: TrackInfo {
-                    title: item.title().to_string(),
-                    artist: item.artist_with_channel_names(&get_channel_name_map()),
-                    album: item.album().to_string(),
-                    duration_str: item.duration_str(),
-                    f: item.track_filename().map(str::to_string),
-                    video_db_id: item.video_db_id(),
-                },
+                info,
             });
 
             let item_clone = item.clone();
@@ -320,12 +374,12 @@ impl AppState {
         self.while_tuning(Self::tune)
     }
 
-    pub fn radio_play_video(&self, id: i32) -> Result<(), String> {
+    pub fn radio_play(&self, key: &ItemKey) -> Result<(), String> {
         self.while_tuning(|state| {
-            let item = MediaItem::Video(load_video_by_id(id).ok_or("No such video")?);
+            let item = key.load().ok_or("That is no longer in the library")?;
             state.radio.lock().unwrap().digging = None;
             if state.play_item(&item)? {
-                state.go_on_air(&item);
+                state.go_on_air(&item, None);
             }
             Ok(())
         })
@@ -342,32 +396,47 @@ impl AppState {
     fn tune(&self) -> Result<(), String> {
         let tracks = load_tracks()?;
         let videos = get_all_videos()?;
-        let Radio { walls, digging, .. } = self.radio.lock().unwrap().clone();
+        let channel_names = get_channel_name_map();
+        let now = chrono::Utc::now().naive_utc();
+        let taste = Taste::learn(&load_listens().unwrap_or_default(), now);
+        let Radio {
+            walls,
+            pool,
+            digging,
+            ..
+        } = self.radio.lock().unwrap().clone();
+        let tuning = Tuning {
+            walls,
+            pool,
+            digging: digging.as_ref(),
+            cache: &self.walls,
+            taste: &taste,
+            now,
+        };
 
-        let played = std::iter::repeat_with(|| {
-            radio::pick(&tracks, &videos, walls, digging.as_ref(), &self.walls)
-        })
-        .take(5)
-        .flatten()
-        .find_map(|item| match self.play_item(&item) {
-            Ok(started) => Some(started.then_some(item)),
-            Err(e) => {
-                eprintln!("Radio could not play {}: {e}", item.title());
-                None
-            }
-        })
+        let played = std::iter::repeat_with(|| radio::pick(&tracks, &videos, &channel_names, &tuning))
+            .take(5)
+            .flatten()
+            .find_map(|pick| match self.play_item(&pick.item) {
+                Ok(started) => Some(started.then_some(pick)),
+                Err(e) => {
+                    eprintln!("Radio could not play {}: {e}", pick.item.title());
+                    None
+                }
+            })
         .ok_or(match walls {
             Walls::Only => "No walls found yet, still listening",
             _ => "Nothing playable found. Is the music drive mounted?",
         })?;
 
-        if let Some(item) = played {
-            self.go_on_air(&item);
+        if let Some(pick) = played {
+            self.go_on_air(&pick.item, Some(pick.why));
         }
         Ok(())
     }
 
-    fn go_on_air(&self, item: &MediaItem) {
+    fn go_on_air(&self, item: &MediaItem, why: Option<String>) {
+        self.update_listen(|listen| listen.on_radio = true);
         let is_wall = item.as_track().and_then(|t| {
             self.walls
                 .check(&t.filename, t.duration_seconds.unwrap_or(0))
@@ -380,6 +449,13 @@ impl AppState {
         radio.video_id = item.youtube_video_id().map(str::to_string);
         radio.is_wall = is_wall;
         radio.kept = kept;
+        radio.why = why;
+    }
+
+    pub fn radio_set_pool(&self, pool: Pool) {
+        let mut radio = self.radio.lock().unwrap();
+        radio.pool = pool;
+        radio.digging = None;
     }
 
     pub fn radio_set_walls(&self, walls: Walls) -> Result<(), String> {
@@ -421,21 +497,35 @@ impl AppState {
         };
     }
 
-    pub fn radio_keep(&self) -> Result<(), String> {
-        let item = self
+    pub fn radio_keep(&self, key: &ItemKey) -> Result<(), String> {
+        let item = key.load().ok_or("That is no longer in the library")?;
+        let id = match keeps_id() {
+            Some(id) => id,
+            None => create_playlist(KEEPS_PLAYLIST)?,
+        };
+        if !is_in_playlist(id, &item) {
+            add_to_playlist(id, &item)?;
+        }
+
+        let mut listening = self.listening.lock().unwrap();
+        match listening.as_mut() {
+            Some(listen)
+                if listen.track_filename.as_deref() == item.track_filename()
+                    && listen.youtube_video_id == item.video_db_id() =>
+            {
+                listen.kept = true;
+            }
+            _ => keep_last_listen(&item)?,
+        }
+        drop(listening);
+
+        let on_now = self
             .now_playing
             .read()
             .unwrap()
             .as_ref()
-            .map(|now| now.item.clone());
-        if let Some(item) = item {
-            let id = match keeps_id() {
-                Some(id) => id,
-                None => create_playlist(KEEPS_PLAYLIST)?,
-            };
-            if !is_in_playlist(id, &item) {
-                add_to_playlist(id, &item)?;
-            }
+            .is_some_and(|now| key.matches(&now.item));
+        if on_now {
             self.radio.lock().unwrap().kept = true;
         }
         Ok(())
@@ -541,6 +631,7 @@ impl AppState {
 
         // Auto-advance: detect track finished
         if audio.empty && !audio.paused && self.was_playing.swap(false, Ordering::Relaxed) {
+            self.end_listen(Ending::Finished);
             if let Err(e) = self.play_next() {
                 eprintln!("Could not play the next item: {e}");
             }
@@ -550,6 +641,7 @@ impl AppState {
     }
 
     pub fn stop(&self) {
+        self.end_listen(Ending::Stopped);
         self.supersede();
         self.send_audio(AudioCommand::Stop);
         *self.current_index.write().unwrap() = None;

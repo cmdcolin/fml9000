@@ -1,4 +1,4 @@
-use crate::schema::{playback_queue, playlist_tracks, playlists, tracks, youtube_channels, youtube_videos};
+use crate::schema::{listens, playback_queue, playlist_tracks, playlists, tracks, youtube_channels, youtube_videos};
 use chrono::NaiveDateTime;
 use diesel::prelude::*;
 
@@ -131,4 +131,37 @@ pub struct NewPlaybackQueueItem<'a> {
   pub position: i32,
   pub track_filename: Option<&'a str>,
   pub youtube_video_id: Option<i32>,
+}
+
+#[derive(Queryable, Selectable, Clone, Debug)]
+#[diesel(table_name = crate::schema::listens)]
+pub struct Listen {
+  pub id: i32,
+  pub track_filename: Option<String>,
+  pub youtube_video_id: Option<i32>,
+  pub channel_id: Option<i32>,
+  pub title: String,
+  pub artist: String,
+  pub started_at: NaiveDateTime,
+  pub heard_secs: f64,
+  pub duration_secs: Option<f64>,
+  pub ending: String,
+  pub kept: bool,
+  pub on_radio: bool,
+}
+
+#[derive(Insertable, Clone, Debug)]
+#[diesel(table_name = listens)]
+pub struct NewListen {
+  pub track_filename: Option<String>,
+  pub youtube_video_id: Option<i32>,
+  pub channel_id: Option<i32>,
+  pub title: String,
+  pub artist: String,
+  pub started_at: NaiveDateTime,
+  pub heard_secs: f64,
+  pub duration_secs: Option<f64>,
+  pub ending: String,
+  pub kept: bool,
+  pub on_radio: bool,
 }

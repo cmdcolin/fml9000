@@ -5,6 +5,24 @@ export function fmtDur(secs: number | null | undefined) {
   return `${m}:${s < 10 ? "0" : ""}${s}`;
 }
 
+export function fmtHours(secs: number) {
+  const minutes = Math.round(secs / 60);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+}
+
+export function timeAgo(iso: string, now = Date.now()) {
+  const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
+  return minutes < 1
+    ? "just now"
+    : minutes < 60
+      ? `${minutes} min ago`
+      : minutes < 24 * 60
+        ? `${Math.floor(minutes / 60)} h ago`
+        : minutes < 48 * 60
+          ? "yesterday"
+          : `${Math.floor(minutes / (24 * 60))} days ago`;
+}
+
 export function cx(...names: (string | false | undefined)[]) {
   return names.filter(Boolean).join(" ");
 }

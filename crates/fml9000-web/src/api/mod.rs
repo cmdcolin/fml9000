@@ -1,4 +1,5 @@
 pub mod browse;
+pub mod log;
 pub mod playback;
 pub mod playlists;
 pub mod queue;
